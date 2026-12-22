@@ -179,6 +179,7 @@ struct Arena {
         return alloc<B>(h.bytes/2,(const B*)h.data);
     }
     l::Weight weight(Matrix w,Slice slice){
+#ifdef GLIMMER_GGUF
         if(w.ggml){
             auto [row,n,col,k]=slice;
             require(row>=0&&n>0&&row+n<=w.n&&col>=0&&k>0&&col+k<=w.k&&
@@ -201,13 +202,12 @@ struct Arena {
             gguf::pack_tiles(w.ggml,w.codes+row*pitch+(col/256)*w.bytes256,pitch,n,layout.groups(),
                              order.empty()?nullptr:order.data(),tiles.get());
             l::Weight packed{layout,alloc<uint8_t>(bytes,tiles.get()),nullptr};
-#ifdef GLIMMER_GGUF
             auto norm=alloc<float>(n);
             native->measure(packed,norm,nullptr);
             packed.norm=norm;
-#endif
             return packed;
         }
+#endif
         auto p=pack(w,slice);
         return {p.layout,alloc<uint8_t>(p.layout.bytes(),p.codes.get()),alloc<Params>(p.layout.entries(),p.params.get())};
     }
@@ -575,21 +575,25 @@ struct Rank: t::Linear {
     bool fused(int m)const{return m==16&&fuse_sum&&wire==c::Wire::BF16;}
     bool sum_norm(t::Op op,int m,t::Workspace& z,const B* post,const B* pre,
                   t::Quant quant,bool final,cudaStream_t st)override{
+#ifdef GLIMMER_GGUF
         if((m==1||m==16)&&n==1&&mem.native&&head.l.ggml&&!sim&&!quant.a&&!quant.amax&&!cfg.directions){
             mem.native->norm(m,z.res,z.branch,post,pre,z.x,final,scratch,st);
             return true;
         }
+#endif
         if(!fused(m))return false;
         mark("comm");
         CU(c::sum_norm(op==t::Op::o?attn:full,tmp,{z.res,z.x,post,pre,quant,final},st));
         mark("verify");
         return true;
     }
+#ifdef GLIMMER_GGUF
     bool gather(int m,t::Workspace& z,const t::Means& p,cudaStream_t st)override{
         if((m!=1&&m!=16)||!mem.native||!head.l.ggml||sim)return false;
         mem.native->gather(m,p,z.gate,z.x,scratch,st);
         return true;
     }
+#endif
     void maximum(t::Op op,int m,float *a,cudaStream_t st)override{
         mark("comm");
         for(int i=0;i<m;i+=128)c::amax(op==t::Op::o?attn:full,a+i,a+i,st,std::min(m,128));
@@ -599,7 +603,9 @@ struct Rank: t::Linear {
         bool row=op==t::Op::o||op==t::Op::down;
         if(m>128&&profiling)mark(op==t::Op::o?"o":op==t::Op::down?"down":op==t::Op::qkvg?"qkvg":op==t::Op::gate_up?"gate_up":"head");
         if(op==t::Op::head&&skip_head){
+#ifdef GLIMMER_GGUF
             if(mem.native)mem.native->forget();
+#endif
             return;
         }
         if(op==t::Op::head&&head_rows)m=head_rows;
