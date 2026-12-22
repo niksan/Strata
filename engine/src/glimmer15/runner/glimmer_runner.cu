@@ -41,6 +41,7 @@ using std::cerr;
 using std::cout;
 using d::B;
 constexpr int H=6656,I=19968,V=202048;
+constexpr int standard_capacity=262144, max_text_capacity=1048576;
 static_assert(sizeof(l::Hit)==sizeof(d::Candidate));
 void ck(cudaError_t rc,int line){
     if(rc)throw std::runtime_error("CUDA line "+std::to_string(line)+" "+cudaGetErrorString(rc));
@@ -162,6 +163,7 @@ __global__ void fold_shards(const float *xs,B *out,int count,int ranks,bool narr
     out[i]=B(a);
 }
 Control control;
+bool host_embed=false;
 struct Arena {
     vector<void*> ptr;
 #ifdef GLIMMER_GGUF
@@ -213,6 +215,19 @@ struct Arena {
     }
     l::Weight weight(Matrix w){return weight(w,{0,w.n,0,w.k});}
     l::Weight embed(Matrix a){
+        if(host_embed){
+            // Only lookup reads these rows. Keep the dense output projection
+            // on the GPU and map both components of the original INT4 table.
+            auto p=pack(a,{0,a.n,0,a.k});
+            const size_t codes=p.layout.bytes(),meta=p.layout.entries()*sizeof(Params);
+            CU(cudaHostAlloc(&pinned,codes+meta,cudaHostAllocMapped));
+            std::memcpy(pinned,p.codes.get(),codes);
+            std::memcpy(static_cast<uint8_t*>(pinned)+codes,p.params.get(),meta);
+            uint8_t *device=nullptr;
+            CU(cudaHostGetDevicePointer(&device,pinned,0));
+            cerr<<"mapped input embedding bytes "<<codes+meta<<" in host RAM\n";
+            return {p.layout,device,reinterpret_cast<Params*>(device+codes)};
+        }
         if(a.ggml!=30||env("GLIMMER_GPU_EMBED",0))return weight(a);
         size_t size=size_t(a.n)*a.k*2;
         CU(cudaHostAlloc(&pinned,size,cudaHostAllocMapped|cudaHostAllocPortable));
@@ -474,6 +489,8 @@ struct Rank: t::Linear {
         const size_t limit=size_t(env("GLIMMER_ATTN_MB",48))*(1<<20)/sizeof(t::Partial);
         if((tiles||capacity>65536)&&partials>limit){
             partials=std::max(limit,size_t(128*cfg.heads*((t::ring+cfg.chunk)/cfg.chunk+1)));
+            // M=1 bypasses waves even for a very small GLIMMER_ATTN_MB.
+            if(capacity>standard_capacity)partials=std::max(partials,size_t(cfg.heads)*splits);
             w.cells=int(partials);
         }
         if(w.split8){
@@ -885,7 +902,7 @@ struct Case {
         for(char& c:text)if(c=='['||c==']'||c==',')c=' ';
         std::istringstream ss(text);int v;
         while(ss>>v){require(v>=0&&v<V,"invalid ID");ids.push_back(v);}
-        require(ss.eof()&&!ids.empty()&&ids.size()+tokens+16<=262144,"invalid ID array");
+        require(ss.eof()&&!ids.empty()&&ids.size()+tokens+16<=standard_capacity,"invalid ID array");
     }
 };
 struct Session {
@@ -975,11 +992,15 @@ struct Session {
     vector<uint16_t> previous_image;
     void run(const Case& test,Options* options=nullptr){
         bool resident=options!=nullptr;
+        // The prefix snapshots alone would need about 59 GiB for 1M.
+        // Suppress writes as well as reads, even on a cold request.
+        const bool extended=ranks.front()->allocation>standard_capacity;
+        const bool retain=resident&&!extended;
         const bool drafts=ranks[0]->cache!=nullptr;
         bool sampling=resident&&options->temperature>0;
         const char* audit=resident?getenv("GLIMMER_STDIO_LOGITS"):nullptr;
         int cached=0;
-        if(resident&&options->reuse){
+        if(retain&&options->reuse){
             int limit=std::min(previous.size(),test.ids.size()-1);
             while(cached<limit&&previous[cached]==test.ids[cached]){
                 int token=test.ids[cached];
@@ -1047,7 +1068,7 @@ struct Session {
         };
         // Empty splits still cost a CTA each. Follow a long prompt with a
         // growing grid instead of launching the final one for every chunk.
-        const bool grow=ranks[0]->head.l.ggml&&graph&&limit>8192;
+        const bool grow=(extended||ranks[0]->head.l.ggml)&&graph&&limit>8192;
         auto level=[&](int need){
             if(!grow)return limit;
             int k=8192;
@@ -1107,8 +1128,13 @@ struct Session {
             each([&](Rank& r){CU((i<early?r.early:i<chunks?r.pre:r.tail)->replay(r.stream));});
             capture_taps();
             int end=cached+std::min(i+1,chunks)*batch+std::max(0,i+1-chunks)*16;
-            if(resident&&end-saved==d::W)snapshot(end);
-            if(i==0||i%8==7){sync();if(!i)mesh.verify();}
+            if(retain&&end-saved==d::W)snapshot(end);
+            if(i==0||i%8==7){
+                sync();
+                if(!i)mesh.verify();
+                if(extended&&i%128==127)
+                    cerr<<"prefill "<<end<<"/"<<p<<" tokens in "<<now()-begin<<" s\n";
+            }
         }
         sync();
         if(grow)each([&](Rank& r){
@@ -1129,7 +1155,7 @@ struct Session {
         sync();
         capture_taps();
         if(mesh.nr>1)cerr<<"prefill complete\n";
-        if(resident){
+        if(retain){
             snapshot(p);
             previous=test.ids;
             previous_image=std::move(options->image);
@@ -1294,6 +1320,7 @@ int main(int argc,char** argv){
         for(int i=1;i<argc;i++){
             string key=argv[i];
             if(key=="--serve-stdio")serve=true;
+            else if(key=="--host-embed")host_embed=true;
 #ifdef GLIMMER_GGUF
             else if(key=="--gguf"||key=="--draft-gguf"){
                 require(++i<argc&&std::filesystem::path(argv[i]).extension()==".gguf","expected .gguf path");
@@ -1328,16 +1355,28 @@ int main(int argc,char** argv){
         control.load(path,scale,layers);
         if(serve?argc!=2:(argc!=3&&argc!=8)){
             cerr<<"glimmer_runner MODEL_ROOT PLAN.txt | MODEL_ROOT 1|2|4|hybrid serial|graph|eager a8|mix|qad|a16 fp32|bf16 TOKENS IDS.json\n"
-                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N]\n"
+                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed]\n"
                 <<"GGUF: --gguf FILE [--draft-gguf FILE | --no-draft] [--max-ctx N] [--kv-type q4|int8|auto] [--vram-budget 12G]\n"
                 <<"Options: [--cvec FILE.gguf] [--cvec-scale S] [--cvec-layers FIRST:LAST]\n";
             return 2;
         }
         vector<Case> tests;int cap=32;
+        const bool packed_one=serve&&devices==1&&gguf_path.empty()&&draft_path.empty();
+        require(!host_embed||(packed_one&&!env("GLIMMER_GPU_EMBED",0)),
+                "--host-embed requires one GPU and packed INT4 in resident mode");
         if(serve){
             require(devices==1||devices==2||devices==4,"invalid device count");
-            require(capacity>=32&&capacity<=262144,
-                    "capacity must be in [32,262144]; TP1 global KV uses 4160 bytes/token");
+            require(capacity>=32&&capacity<=max_text_capacity,"capacity must be in [32,1048576]");
+            if(capacity>standard_capacity){
+                require(packed_one&&!no_draft&&!budget&&setting("GLIMMER_KV","q4")=="q4",
+                        "above 262144 use one GPU, packed INT4, DFlash-2 and q4 KV without --vram-budget");
+                // A single query row uses all splits at once. Bound it to
+                // 1024 records per head, even at the last position.
+                setenv("GLIMMER_CHUNK","1024",0);
+                require(env("GLIMMER_CHUNK",0)==1024,"above 262144 set GLIMMER_CHUNK=1024");
+                setenv("GLIMMER_PREFILL","256",0);
+                cerr<<"extended context: prefix snapshots disabled, prompt reuse off\n";
+            }
             require(!getenv("GLIMMER_TEACHER")&&!getenv("GLIMMER_AUDIT")&&!getenv("GLIMMER_PP_SAVE")
                     &&!env("GLIMMER_REPLAY_ACCEPTANCE",0),"disable diagnostics for stdio");
             if(devices>1)setenv("GLIMMER_DRAFT_TP","2",0);

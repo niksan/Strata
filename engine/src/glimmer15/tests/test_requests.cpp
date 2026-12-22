@@ -20,6 +20,16 @@ int main() try {
         throw std::runtime_error("state after invalid input");
 
     glimmer::Options options;
+    for(int capacity:{65536,262144,524288,1048576}){
+        const int n=capacity-16384-16;
+        std::string input=R"({"ids":[0)";
+        for(int i=1;i<n;i++)input+=",0";
+        const std::string tail=R"(],"max_tokens":16384})";
+        if(!glimmer::parse_request(input+tail,capacity,202048,ids,tokens,&options) ||
+           int(ids.size())!=n || tokens!=16384 ||
+           glimmer::parse_request(input+",0"+tail,capacity,202048,ids,tokens,&options))
+            throw std::runtime_error("long prompt boundary");
+    }
     if(!glimmer::parse_request(R"({"ids":[3,200092,200092],"image_rows":2,"max_tokens":1})",
                                32,202048,ids,tokens,&options) || ids!=std::vector<int>{3,-1,-2})
         throw std::runtime_error("image row indexing");

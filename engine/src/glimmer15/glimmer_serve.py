@@ -68,6 +68,8 @@ class Runner:
                "--gpus", str(args.gpus), "--capacity", str(args.capacity)]
         if getattr(args, "gpu_embed", False):
             cmd.append("--gpu-embed")
+        if getattr(args, "host_embed", False):
+            cmd.append("--host-embed")
         if getattr(args, "no_draft", False):
             cmd.append("--no-draft")
         for flag in ("cvec", "cvec_scale", "cvec_layers", "gguf", "draft_gguf", "kv_type", "vram_budget"):
@@ -230,7 +232,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             ok = self.server.runner.proc.poll() is None
-            self.reply(200 if ok else 503, {"status": "ok" if ok else "offline"})
+            self.reply(200 if ok else 503, {"status": "ok" if ok else "offline",
+                                            "capacity": self.server.runner.args.capacity})
         elif self.path == "/v1/models":
             self.reply(200, dict(object="list", data=[
                 dict(id=MODEL, object="model", created=0, owned_by="local")]))
@@ -310,7 +313,9 @@ def main():
     parser.add_argument("--no-draft", action="store_true", help="GGUF target alone, saves about 2.2 GiB")
     parser.add_argument("--kv-type", choices=("q4", "int8", "auto"), help="Global KV cache. int8 by default for GGUF, q4 for packed INT4")
     parser.add_argument("--vram-budget", help="Fit the KV type and prefill width, for example 12G")
-    parser.add_argument("--gpu-embed", action="store_true", help="Keep GGUF token embeddings on each device")
+    embed = parser.add_mutually_exclusive_group()
+    embed.add_argument("--gpu-embed", action="store_true", help="Keep GGUF token embeddings on each device")
+    embed.add_argument("--host-embed", action="store_true", help="Map packed INT4 input embeddings from RAM (one GPU)")
     parser.add_argument("--runner", type=Path, default=Path("build/glimmer_runner"))
     parser.add_argument("--gpus", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--vision-device", choices=("auto", "gpu", "cpu"), default="auto")
