@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="678" viewBox="0 0 1440 678" role="img" aria-labelledby="title description">
+  <title id="title">Скорость префилла на одной RTX 3090 в режиме 1M</title>
+  <desc id="description">Средняя скорость с начала запроса и скорость на каждом участке по 32768 токенов. Последний участок короче. Скорость измерена в токенах в секунду.</desc>
+  <rect width="1440" height="678" fill="#101825"/>
+  <g font-family="DejaVu Sans, sans-serif">
+    <text x="54" y="65" font-size="35" font-weight="bold" fill="#f3f6ff">Как меняется скорость префилла</text>
+    <text x="54" y="111" font-size="24" fill="#a2b3c9">RTX 3090  ·  1M  ·  токенов в секунду</text>
+    <g font-size="23" fill="#dbe4f3">
+      <path d="M898 52h53" stroke="#70f5d6" stroke-width="5"/>
+      <text x="966" y="60">В среднем с начала запроса</text>
+      <path d="M898 95h53" stroke="#b09af8" stroke-width="5" stroke-dasharray="11 6"/>
+      <text x="966" y="103">За последний участок</text>
+    </g>
+    <g font-size="23" text-anchor="end" fill="#b9c9de">
+      <path d="M117 534.0h1242" stroke="#344455"/><text x="95" y="542">0</text>
+      <path d="M117 469.7h1242" stroke="#344455"/><text x="95" y="477.7">300</text>
+      <path d="M117 405.3h1242" stroke="#344455"/><text x="95" y="413.3">600</text>
+      <path d="M117 341.0h1242" stroke="#344455"/><text x="95" y="349">900</text>
+      <path d="M117 276.7h1242" stroke="#344455"/><text x="95" y="284.7">1200</text>
+      <path d="M117 212.3h1242" stroke="#344455"/><text x="95" y="220.3">1500</text>
+      <path d="M117 148.0h1242" stroke="#344455"/><text x="95" y="156">1800</text>
+    </g>
+    <g font-size="23" text-anchor="middle" fill="#b9c9de">
+      <path d="M117.0 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="117.0" y="576">0</text>
+      <path d="M272.3 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="272.3" y="576">128K</text>
+      <path d="M427.5 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="427.5" y="576">256K</text>
+      <path d="M582.8 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="582.8" y="576">384K</text>
+      <path d="M738.0 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="738.0" y="576">512K</text>
+      <path d="M893.3 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="893.3" y="576">640K</text>
+      <path d="M1048.5 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="1048.5" y="576">768K</text>
+      <path d="M1203.8 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="1203.8" y="576">896K</text>
+      <path d="M1359.0 148v386" stroke="#344455" stroke-dasharray="5 6"/><text x="1359.0" y="576">1M</text>
+    </g>
+    <polyline points="155.8,170.4 194.6,211.9 233.4,245.3 272.3,274.8 311.1,296.4 349.9,314.9 388.7,330.7 427.5,344.2 466.3,356.2 505.1,366.7 543.9,376.0 582.8,384.4 621.6,391.8 660.4,398.6 699.2,404.8 738.0,410.4 776.8,415.6 815.6,420.2 854.4,424.5 893.3,428.5 932.1,432.2 970.9,435.7 1009.7,439.0 1048.5,442.0 1087.3,444.9 1126.1,447.5 1164.9,450.0 1203.8,452.4 1242.6,454.7 1281.4,456.8 1320.2,458.8 1339.6,459.8" fill="none" stroke="#70f5d6" stroke-width="5" stroke-linejoin="round"/>
+    <polyline points="155.8,170.4 194.6,244.9 233.4,294.8 272.3,335.7 311.1,355.9 349.9,376.2 388.7,392.1 427.5,404.6 466.3,416.0 505.1,424.6 543.9,432.4 582.8,439.5 621.6,445.0 660.4,450.3 699.2,455.2 738.0,459.2 776.8,463.1 815.6,465.9 854.4,468.8 893.3,471.8 932.1,474.2 970.9,476.7 1009.7,479.1 1048.5,481.0 1087.3,482.9 1126.1,484.6 1164.9,486.2 1203.8,487.8 1242.6,489.2 1281.4,490.5 1320.2,491.8 1339.6,492.9" fill="none" stroke="#b09af8" stroke-width="5" stroke-dasharray="11 6" stroke-linejoin="round"/>
+    <circle cx="1339.6" cy="459.8" r="7" fill="#70f5d6"/>
+    <text x="117" y="638" font-size="23" fill="#a2b3c9">Обработано токенов  ·  шаг 32 768  ·  последний участок 16 368</text>
+  </g>
+</svg>

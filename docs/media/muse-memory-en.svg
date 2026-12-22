@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="450" viewBox="0 0 1440 450" role="img" aria-labelledby="title description">
+  <title id="title">Muse Glimmer 1.5 30B memory by context size</title>
+  <desc id="description">Global KV uses 260, 2080 and 4160 MiB of VRAM. Mapped input embeddings save 661 MiB of VRAM.</desc>
+  <rect width="1440" height="450" fill="#101825"/>
+  <g font-family="DejaVu Sans, sans-serif">
+    <text x="54" y="71" font-size="35" font-weight="bold" fill="#f3f6ff">Global KV cache</text>
+    <text x="54" y="116" font-size="25" fill="#a2b3c9">GPU  ·  13 layers  ·  4,160 bytes per token</text>
+    <g transform="translate(54 162)" font-size="29" fill="#dbe4f3">
+      <g fill="#23374a">
+        <rect x="114" y="0" width="460" height="32" rx="4"/>
+        <rect x="114" y="74" width="460" height="32" rx="4"/>
+        <rect x="114" y="148" width="460" height="32" rx="4"/>
+      </g>
+      <g fill="#70f5d6">
+        <rect x="114" y="0" width="28.75" height="32" rx="4"/>
+        <rect x="114" y="74" width="230" height="32" rx="4"/>
+        <rect x="114" y="148" width="460" height="32" rx="4"/>
+      </g>
+      <text y="26">64K</text><text x="790" y="26" text-anchor="end">260 MiB</text>
+      <text y="100">512K</text><text x="790" y="100" text-anchor="end">2,080 MiB</text>
+      <text y="174">1M</text><text x="790" y="174" text-anchor="end">4,160 MiB</text>
+    </g>
+    <text x="54" y="404" font-size="22" fill="#a2b3c9">Excludes weights, local KV and CUDA workspaces.</text>
+    <path d="M898 48V402" stroke="#384c62" stroke-width="2"/>
+    <text x="954" y="71" font-size="31" font-family="DejaVu Sans Mono, monospace" fill="#b9a3ff">--host-embed</text>
+    <text x="950" y="193" font-size="76" font-weight="bold" fill="#f3f6ff">661 <tspan font-size="46">MiB</tspan></text>
+    <path d="M959 224H1377" stroke="#9377dd" stroke-width="3"/>
+    <text x="954" y="286" font-size="27" fill="#dbe4f3">
+      <tspan x="954">Input embeddings move</tspan>
+      <tspan x="954" dy="40">to host RAM.</tspan>
+      <tspan x="954" dy="58" fill="#70f5d6">KV stays on the GPU.</tspan>
+    </text>
+  </g>
+</svg>
