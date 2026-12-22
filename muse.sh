@@ -10,7 +10,7 @@ revision=1e3cad120af5eb8b54b021ffd9ad09233bb64f55
 usage() {
     cat <<'HELP'
 ./muse.sh setup                        Build the runner and local Python environment
-./muse.sh download                     Download pinned INT4 weights and DFlash-2
+./muse.sh download [--dry-run]         Download pinned INT4 weights and DFlash-2
 ./muse.sh serve 64k|512k|1m [options]   Local API on 127.0.0.1:18000
 ./muse.sh chat  64k|512k|1m [options]   Interactive chat or --prompt TEXT
 ./muse.sh check 64k|512k|1m [options]   Test retrieval through a running local API
@@ -38,8 +38,13 @@ case "${1:-}" in
 esac
 [[ -x "$python" ]] || { echo 'Run ./muse.sh setup first' >&2; exit 1; }
 if [[ "$1" == download ]]; then
+    shift
+    if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != --dry-run ]]; then
+        usage >&2
+        exit 2
+    fi
     exec "$engine/.venv/bin/hf" download alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata \
-        --revision "$revision" --local-dir "$model"
+        --revision "$revision" --local-dir "$model" "$@"
 fi
 command="$1"
 case "${2:-}" in
