@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from glimmer_serve import ChatFormat, EFFORTS
+from glimmer_serve import ChatFormat, EFFORTS, add_prefill_stats
 
 
 from glimmer_protocol import Channels, Policy
@@ -25,6 +25,13 @@ class FormatTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.fmt = ChatFormat(root)
+
+    def test_prefill_rates_count_new_tokens_only(self):
+        for cached, seconds, expected in [(0, 0.5, 2000), (950, 0.5, 100), (0, 0, 0)]:
+            row = dict(n=1000, cached_tokens=cached, pp_s=seconds)
+            add_prefill_stats(row)
+            self.assertEqual(row["prefill_ms"], seconds * 1000)
+            self.assertEqual(row["prefill_tok_s"], expected)
 
     def test_effort_and_history(self):
         messages = [

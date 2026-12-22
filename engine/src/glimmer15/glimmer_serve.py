@@ -22,6 +22,13 @@ MODEL = "muse-glimmer"
 EFFORTS = ("low", "medium", "high", "xhigh")
 
 
+def add_prefill_stats(row):
+    # Graph preparation and prefix restoration are billed to setup_s.
+    row["prefill_ms"] = row["pp_s"] * 1000
+    tokens = row["n"] - row["cached_tokens"]
+    row["prefill_tok_s"] = tokens / row["pp_s"] if row["pp_s"] > 0 else 0.0
+
+
 class ChatFormat:
     def __init__(self, root):
         target = root / "packed-int4"
@@ -193,7 +200,7 @@ class Runner:
         usage = dict(prompt_tokens=len(ids), completion_tokens=len(output),
                      total_tokens=len(ids) + len(output),
                      prompt_tokens_details=dict(cached_tokens=row["cached_tokens"]))
-        row["prefill_ms"] = row["pp_s"] * 1000
+        add_prefill_stats(row)
         if urls:
             row.update(vision_stats)
         if stream:
@@ -297,7 +304,9 @@ def chat(runner, prompt):
         answer = choice["message"]["content"]
         print(answer, flush=True)
         stats = response["timings"]
-        print(f"{response['usage']['completion_tokens']} tokens, {stats['tok_s']:.2f} tok/s decode, "
+        print(f"{stats['n'] - stats['cached_tokens']} new input tokens, "
+              f"{stats['prefill_tok_s']:.2f} tok/s prefill, "
+              f"{response['usage']['completion_tokens']} output tokens, {stats['tok_s']:.2f} tok/s decode, "
               f"{stats['wall_s']:.3f} s total, {choice['finish_reason']}", file=sys.stderr)
         if prompt is not None:
             return
