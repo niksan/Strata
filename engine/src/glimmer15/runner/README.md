@@ -105,19 +105,43 @@ go to stderr. Send a line containing `QUIT` between requests or close stdin to r
 
 Use 1 to 16384 output tokens. Input length plus the output budget plus
 16 speculative slots must fit the configured capacity. Use `--capacity`
-or `--max-context` (32 to 262144, default 12288). Above 32768 the runner uses
+or `--max-context` (default 12288, minimum 32). Standard configurations and
+offline plans are limited to 262144. Above 32768 the runner uses
 the tiled global attention fallback and checks free VRAM on each device
 before allocating the split workspace. If startup fails, choose a smaller
 capacity. A single RTX 3090 ran a 36864-token input at capacity 65536.
 This checks allocation and execution, not long-context answer quality.
 
-For packed INT4 on one rank with the default 512-row prefill and 256-token chunks, global KV
-uses 4160 bytes per capacity slot (13 layers, two heads, K and V, 80 bytes
-each). The attention workspace uses 8519680 bytes per split (512 rows, 32
-heads, 520 bytes per partial), with `ceil(max(capacity, 2432) / 256)` splits.
+For packed INT4 on one rank, global q4 KV uses 4160 bytes per capacity
+slot (13 layers, two heads, K and V, 80 bytes each). With 512-row prefill
+and 256-token chunks, the unbounded attention workspace uses 8519680
+bytes per split (512 rows, 32 heads, 520 bytes per partial), with
+`ceil(max(capacity, 2432) / 256)` splits. Above 65536 the runner folds
+splits in waves to bound the workspace (48 MiB by default, subject to a
+minimum for local attention and single-row queries).
 At capacities up to 32768 the decoded K/V buffers also use 1024 bytes per slot.
 The prompt ID buffer adds four bytes per slot. These figures exclude the
 weights, fixed rings, other scratch, graphs and the optional image encoder.
+
+### Extended text context on one GPU
+
+The resident runner in this fork accepts **262145 to 1048576** slots
+with the packed INT4 model, packed DFlash-2 assistant and q4 global
+KV on one GPU. Do not pass GGUF options or a VRAM budget. The extended
+path sets `GLIMMER_PREFILL=256` if unset and requires `GLIMMER_CHUNK=1024`
+to keep single-row attention within 1024 splits. It grows the prefill
+grid as the prompt advances. The global KV cache stays on the GPU.
+
+Use `--host-embed` to map the input embedding table from pinned host RAM
+on a single GPU with packed INT4. The table occupies 693428736 bytes,
+including scales and offsets. The LM head remains on the GPU.
+This option is independent of capacity. See the [launcher](../../../../muse.sh).
+
+Above 262144 slots the runner skips both saving and restoring prompt
+snapshots. A full million-token history would otherwise occupy about
+59 GiB of host RAM. Every request starts with zero cached tokens.
+
+### Prefix reuse up to 262144 slots
 
 Supply the full history for each request. The runner compares token IDs
 with the previous prompt and restores the longest common prefix. At least
@@ -154,11 +178,11 @@ supports `low`, `medium`, `high` and `xhigh`. Recipient priming implements
 user messages become `content`, and ATEM invocations become `tool_calls`.
 The frontend accepts auto, none, required and named tool choices. It
 serializes requests and can stream SSE deltas while the model runs. See
-the [HTTP examples](../../../../README.md#local-openai-compatible-api).
+the [HTTP examples](../../../../GLIMMER.md#local-openai-compatible-api).
 
 ## Image prefill
 
-For HTTP use [image content arrays](../../../../README.md#images). The frontend
+For HTTP use [image content arrays](../../../../GLIMMER.md#images). The frontend
 uses the native template, expands each patch marker between the image start and
 end tokens, and runs the packed 50-layer vision tower, adapter, projection and
 perception RMS norm on demand. The CPU path computes in FP32 with BF16-rounded
