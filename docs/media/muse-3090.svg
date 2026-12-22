@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="424" viewBox="0 0 1440 424" role="img" aria-labelledby="title description">
+  <title id="title">niksan / Strata · Muse Glimmer 1.5 30B</title>
+  <desc id="description">One RTX 3090. INT4 and DFlash-2 with 64K, 512K and experimental 1M context presets.</desc>
+  <defs>
+    <linearGradient id="wash" x1="0" x2="1" y1="0" y2="0.35">
+      <stop stop-color="#0b1019"/><stop offset="0.58" stop-color="#101829"/><stop offset="1" stop-color="#112d39"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#bffbed"/><stop offset="0.52" stop-color="#449b9e"/><stop offset="1" stop-color="#8475d5"/>
+    </linearGradient>
+    <linearGradient id="blade">
+      <stop stop-color="#3d777d"/><stop offset="0.58" stop-color="#203b4f"/><stop offset="1" stop-color="#122330"/>
+    </linearGradient>
+    <linearGradient id="chassis" x2="0.55" y2="1">
+      <stop stop-color="#385168"/><stop offset="0.53" stop-color="#152235"/><stop offset="1" stop-color="#253653"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#90cfcf" stroke-opacity="0.1" fill="none"/>
+      <circle r="1.5" fill="#6ec7c0" opacity="0.25"/>
+    </pattern>
+    <pattern id="fins" width="6" height="20" patternUnits="userSpaceOnUse">
+      <rect width="6" height="20" fill="#0b1725"/><path d="M2 0V20" stroke="#739396" stroke-width="1.3"/>
+    </pattern>
+    <g id="fin"><path d="M-14 -20Q-21 -69 12 -90Q37 -89 52 -74Q20 -60 15 -18Z" fill="url(#blade)" stroke="#77bbb6" stroke-width="1.25"/></g>
+    <g id="fan">
+      <circle r="103" stroke="url(#rim)" stroke-width="3" fill="#101825"/>
+      <circle r="96" stroke="#426070" stroke-width="2" fill="#060d16"/>
+      <use xlink:href="#fin" transform="rotate(0.00)"/>
+      <use xlink:href="#fin" transform="rotate(32.73)"/>
+      <use xlink:href="#fin" transform="rotate(65.45)"/>
+      <use xlink:href="#fin" transform="rotate(98.18)"/>
+      <use xlink:href="#fin" transform="rotate(130.91)"/>
+      <use xlink:href="#fin" transform="rotate(163.64)"/>
+      <use xlink:href="#fin" transform="rotate(196.36)"/>
+      <use xlink:href="#fin" transform="rotate(229.09)"/>
+      <use xlink:href="#fin" transform="rotate(261.82)"/>
+      <use xlink:href="#fin" transform="rotate(294.55)"/>
+      <use xlink:href="#fin" transform="rotate(327.27)"/>
+      <circle r="29" stroke="#99dacf" stroke-width="2" fill="#132533"/>
+      <circle r="22" stroke="#77a6a8" fill="#09121d"/>
+      <path d="M0 -16Q2 -2 16 0Q2 2 0 16Q-2 2 -16 0Q-2 -2 0 -16" fill="#70f5d6"/>
+    </g>
+  </defs>
+  <rect width="1440" height="424" fill="url(#wash)"/>
+  <rect x="736" width="704" height="424" fill="url(#grid)"/>
+  <g fill="none" stroke="#75edda" stroke-opacity="0.25" stroke-width="2">
+    <path d="M663 424l90 -90h143l76 -76h468M697 424l74 -74h147l76 -76h446M730 424l58 -58h143l76 -76h433"/>
+    <path d="M843 0l82 82h200l39 39h276M876 0l66 66h200l39 39h259M909 0l50 50h200l39 39h242"/>
+  </g>
+  <g transform="translate(814 124) rotate(-8)">
+    <path d="M-19 18H9V246H-19ZM-31 0H5V9H-31" fill="#202c43" stroke="#98c5be" stroke-width="2"/>
+    <path d="M-13 51V114M-6 51V114M-13 142V205M-6 142V205" stroke="#080f1c" stroke-width="4"/>
+    <path d="M7 39L43 14H473L534 54V211L507 256H28L7 235Z" fill="#0a1120" stroke="#71989b" stroke-width="2"/>
+    <path d="M46 229H240V268H100V262H94V268H46Z" fill="#9a8656" stroke="#f8d981" stroke-width="1.8"/>
+    <path d="M50 258H238" stroke="#ffdb85" stroke-width="13" stroke-dasharray="3 4"/>
+    <path d="M6 48L42 9H469L527 46V204L494 241H21L6 226Z" fill="url(#chassis)" stroke="url(#rim)" stroke-width="3"/>
+    <path d="M50 10H468L502 34H46ZM72 221H489L477 241H62Z" fill="url(#fins)"/>
+    <path d="M212 10L295 122L211 241H311L231 122L316 10Z" fill="#131e2d" stroke="#7097a0" stroke-width="2"/>
+    <path d="M282 16l-45 63M291 16l-48 69M251 157l-48 69M258 163l-45 63" stroke="#a78bfa" stroke-width="3"/>
+    <use xlink:href="#fan" x="132" y="126"/><use xlink:href="#fan" x="392" y="126"/>
+    <path d="M10 201V61L44 25M511 50V190L488 216" stroke="#7cf9d5" stroke-width="4" fill="none"/>
+    <g fill="#07101a" stroke="#91aaa8" stroke-width="1.5">
+      <circle cx="27" cy="48" r="3"/><circle cx="497" cy="54" r="3"/>
+      <circle cx="27" cy="212" r="3"/><circle cx="485" cy="220" r="3"/>
+    </g>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif">
+    <path d="M67 52l23 12 -23 12 -23 -12Zm-23 23 23 12 23 -12M44 86l23 12 23 -12" transform="translate(18 -7)" fill="none" stroke="#6af4cd" stroke-width="4"/>
+    <text x="129" y="81" font-size="29" font-weight="bold" fill="#c4d2e7">niksan <tspan fill="#688194">/</tspan> Strata</text>
+    <text x="57" y="194" font-size="72" font-weight="bold" letter-spacing="-3" fill="#f3f6ff">Muse Glimmer 1.5</text>
+    <text x="62" y="251" font-size="31" fill="#c4d2e7">30B  ·  INT4  ·  DFlash-2  ·  RTX 3090</text>
+    <g font-family="DejaVu Sans Mono, monospace" font-size="34" font-weight="bold">
+      <text x="63" y="360" fill="#70f5d6">64K</text><text x="212" y="360" fill="#70f5d6">512K</text>
+      <text x="385" y="360" fill="#70f5d6">1M</text>
+    </g>
+    <path d="M151 349h38l-8 -8m8 8 -8 8M322 349h38l-8 -8m8 8 -8 8" stroke-width="2.5" stroke="#728699" fill="none"/>
+    <text x="456" y="358" font-size="23" letter-spacing="3" fill="#ae9cf8">EXPERIMENTAL</text>
+  </g>
+</svg>
