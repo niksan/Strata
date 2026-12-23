@@ -6,6 +6,8 @@
 
 Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card IQ3_S retrieval test](docs/muse-3090/README.md), Muse found all five random codes in a document with **1,032,176 input tokens**. Each changed question reused 1,031,936 tokens.
 
+**On Apple Silicon**, see the [experimental macOS instructions](#macos). The table and benchmarks below apply to CUDA.
+
 | Preset | Context slots | Max input with 16,384 reserved for output | Prompt prefix reuse |
 |---|---:|---:|---|
 | `64k` | 65,536 | 49,136 | Yes |
@@ -15,6 +17,8 @@ Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One b
 The experimental `512k` and `1m` presets reuse the previous request in the same server process. IQ3_S can also reuse the generated reply on an exact continuation. Packed INT4 reads the reply again from a prompt checkpoint to preserve rounding. After an edit it resumes at a saved position before the change. Always send the full conversation. Chat formatting counts toward the input length. Speculative decoding reserves another 16 slots.
 
 ## Quick start
+
+### Linux and Windows with NVIDIA
 
 <details>
 <summary><strong>Windows via WSL 2 and Ubuntu</strong> · experimental</summary>
@@ -75,6 +79,27 @@ GGUF=/path/to/gsq-rco-gguf
   --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" --kv-type int8
 ```
 
+### macOS
+
+**Experimental. We haven’t tested this integration on a Mac.** You need Apple Silicon, macOS 15 or later, Git and native arm64 Python 3.10+ with `venv`. Intel Macs and Python under Rosetta are unsupported.
+
+```bash
+git clone https://github.com/niksan/Strata.git Strata-Muse
+cd Strata-Muse
+./muse.sh setup
+./muse.sh download
+./muse.sh chat 64k --reasoning-effort high --prompt 'What is 37 times 19?'
+./muse.sh serve 64k --reasoning-effort high
+```
+
+The launcher selects Metal automatically. You can skip CUDA and the Strata desktop installer. `setup` verifies the SHA‑256 of the [Strata Glimmer 0.1.91 component](https://github.com/Niko1221/Strata/releases/download/v0.2.39/strata-glimmer-0.1.91-macos-arm64-metal.tar.gz), runs `--version` and installs it inside the checkout. `download` fetches the tokenizer, chat template and [IQ3_S weights with the Q4_K DFlash‑2 draft](https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/tree/50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1). The download is about 15.1 GB. Allow additional unified memory for the cache and working buffers.
+
+Once the server is ready, open a second terminal in the checkout and run `./muse.sh check 64k --input-tokens 4096 --reasoning-effort high`. Follow [Connect a client](#connect-a-client) for the API. Look for `timings.mode` set to `metal` in the response.
+
+- Text only, one request at a time. Defaults are `temperature=1.0`, `top_p=0.95` and `top_k=64`. Add `--no-draft` to `chat` or `serve` to save memory.
+- Start with `64k`. You can request `512k` or `1m`, but the usable context depends on available memory. `--max-tokens 0` can allocate space for the entire window up front.
+- Metal manages its own cache and may reread an edited prompt. CUDA checkpoints, packed INT4, `--host-embed`, `--cvec` and `--serial-sampling` are unavailable here.
+
 ## Connect a client
 
 Use `http://127.0.0.1:18000/v1` as the OpenAI-compatible base URL and `muse-glimmer` as the model ID. By default the server listens on localhost. Wait for the weights to load and for the server to print `Serving on`, then open another terminal.
@@ -86,7 +111,7 @@ curl -sS http://127.0.0.1:18000/v1/chat/completions \
   -d '{"model":"muse-glimmer","messages":[{"role":"user","content":"What is 37 times 19?"}]}'
 ```
 
-### DFlash‑2 with sampling
+### DFlash‑2 with sampling on CUDA
 
 On one GPU the draft stays active at **any temperature from 0 to 2**. Chat and API requests use [Meta’s recommended Muse Glimmer 1.5 settings](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) by default — **`temperature=1.0`, `top_p=0.95`, `top_k=64`**. For greedy decoding, pass `--temperature 0` at startup or send `"temperature": 0` in the request.
 
@@ -116,7 +141,7 @@ These are two short checks. Speed depends on how often the draft matches the tar
 
 </details>
 
-## Memory use
+## Memory use on CUDA
 
 ![Global KV memory on packed INT4 and IQ3_S](docs/media/muse-memory-en.svg)
 
@@ -161,7 +186,7 @@ The first command sends a short input. The second fills the available input budg
 - `prefill_tok_s` reports the prefill rate for newly processed tokens. `timings.pp_s` is the prefill duration in seconds.
 - `timings.tok_s` reports decode speed after the first token. `http_s` includes the full HTTP round trip.
 
-### Check five keys and prompt reuse
+### Check five keys and prompt reuse on CUDA
 
 Start the IQ3_S server above with `1m` and leave it idle until the check.
 Run this in another terminal with the same model directory.
@@ -176,6 +201,6 @@ The check puts random codes at 5%, 25%, 50%, 75% and 95% of the records. It asks
 
 This fork builds on [alesha-pro/Strata at bf17265](https://github.com/alesha-pro/Strata/tree/bf172658fe448c9697a03ee63ec41270eeee2924) and [Niko1221/Strata](https://github.com/Niko1221/Strata). [Meta's model card](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4) describes long-context support. The upper limit here comes from `max_position_embeddings` in the text model configuration.
 
-Contexts above 256K require one GPU and DFlash‑2. Both packed INT4 with q4 KV and GGUF with INT8 KV support up to 1M. Multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
+On CUDA, contexts above 256K require one GPU and DFlash‑2. Both packed INT4 with q4 KV and GGUF with INT8 KV support up to 1M. Multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
 
 [Runner reference](engine/src/glimmer15/runner/README.md) · [Glimmer manual and upstream benchmarks](GLIMMER.md) · [Upstream Qwen guide](QWEN.md) · [Engine license](engine/src/glimmer15/LICENSE)

@@ -99,7 +99,7 @@ def main():
         usage, timing = result["usage"], result["timings"]
         cached = timing["cached_tokens"]
         if not (usage["prompt_tokens"] == timing["n"] == n
-                and timing["mode"] == "graph" and timing["prefill"] == 256):
+                and timing["mode"] in ("graph", "metal") and timing["prefill"] == 256):
             raise RuntimeError("unexpected prompt length, decoding mode or prefill width")
         if index == 0 and cached:
             raise RuntimeError("first request reused input, restart the server before --check-reuse")

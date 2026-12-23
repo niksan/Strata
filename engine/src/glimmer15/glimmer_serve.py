@@ -18,6 +18,11 @@ from tokenizers.decoders import DecodeStream
 
 from glimmer_protocol import Channels, Policy, fail, history
 
+if sys.platform == "darwin":
+    import glimmer_metal as metal
+else:
+    metal = None
+
 MODEL = "muse-glimmer"
 EFFORTS = ("low", "medium", "high", "xhigh")
 
@@ -67,10 +72,8 @@ class ChatFormat:
 
 
 class Runner:
-    def __init__(self, args):
-        self.args = args
-        self.format = ChatFormat(args.model_dir)
-        self.vision = None
+    @staticmethod
+    def cuda_command(args):
         cmd = [str(args.runner.resolve()), str(args.model_dir), "--serve-stdio",
                "--gpus", str(args.gpus), "--capacity", str(args.capacity)]
         if getattr(args, "gpu_embed", False):
@@ -85,11 +88,21 @@ class Runner:
             value = getattr(args, flag, None)
             if value is not None:
                 cmd.extend(["--" + flag.replace("_", "-"), str(value)])
+        return cmd
+
+    def __init__(self, args):
+        self.args = args
+        cmd = metal.command(args) if metal else self.cuda_command(args)
+        self.format = ChatFormat(args.model_dir)
+        self.vision = None
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      text=True, bufsize=1)
         try:
-            if not self.read().get("ready"):
+            ready = self.read()
+            if not ready.get("ready"):
                 raise RuntimeError("runner failed to initialize")
+            if metal and ready.get("capacity") != args.capacity:
+                raise RuntimeError("Metal runner reported a different context size")
         except BaseException:
             self.close()
             raise
@@ -102,7 +115,7 @@ class Runner:
 
     def close(self):
         try:
-            if self.proc.poll() is None:
+            if not metal and self.proc.poll() is None:
                 self.proc.stdin.write("QUIT\n")
         except BrokenPipeError:
             pass
@@ -142,6 +155,8 @@ class Runner:
         urls = []
         ids = self.format.encode(request.get("messages"), effort, policy=policy, images=urls)
         if urls:
+            if metal:
+                fail("The experimental Metal runner accepts text only")
             if self.vision is None:
                 from glimmer_vision import Vision
                 self.vision = Vision(self.args.model_dir, self.args.vision_device)
@@ -164,6 +179,8 @@ class Runner:
         feedback = bool(policy.stops)
         params.update(ids=ids, max_tokens=limit, stream=stream or feedback,
                       feedback=feedback, reuse=request.get("prefix_cache", True))
+        if metal:
+            metal.prepare(params)
         meta = dict(id="chatcmpl-" + uuid.uuid4().hex, created=int(time.time()), model=MODEL)
 
         def chunk(delta, finish=None):
@@ -210,6 +227,8 @@ class Runner:
         usage = dict(prompt_tokens=len(ids), completion_tokens=len(output),
                      total_tokens=len(ids) + len(output),
                      prompt_tokens_details=dict(cached_tokens=row["cached_tokens"]))
+        if metal:
+            row.update(mode="metal", prefill=metal.PREFILL, dflash_enabled=not self.args.no_draft)
         add_prefill_stats(row)
         if urls:
             row.update(vision_stats)
@@ -342,7 +361,7 @@ def main():
     embed = parser.add_mutually_exclusive_group()
     embed.add_argument("--gpu-embed", action="store_true", help="Keep GGUF token embeddings on each device")
     embed.add_argument("--host-embed", action="store_true", help="Map packed INT4 input embeddings from RAM (one GPU)")
-    parser.add_argument("--runner", type=Path, default=Path("build/glimmer_runner"))
+    parser.add_argument("--runner", type=Path, default=metal.ENGINE if metal else Path("build/glimmer_runner"))
     parser.add_argument("--gpus", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--vision-device", choices=("auto", "gpu", "cpu"), default="auto")
     parser.add_argument("--capacity", "--max-context", "--max-ctx", type=int, default=12288)
@@ -366,7 +385,14 @@ def main():
     if args.seed is not None and not -(2**63) <= args.seed < 2**64:
         parser.error("--seed must be a 64-bit integer")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    runner = Runner(args)
+    if metal:
+        try:
+            metal.check_platform()
+            runner = Runner(args)
+        except (ValueError, RuntimeError, OSError) as exc:
+            parser.error(f"Metal: {exc}")
+    else:
+        runner = Runner(args)
     try:
         if args.command == "chat":
             chat(runner, args.prompt)

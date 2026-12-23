@@ -1,7 +1,8 @@
 # Glimmer engine reference
 
 See the [quick start](README.md) for the single-card profiles in this fork.
-The manual commands below also cover upstream features. Benchmarks and validation
+For Apple Silicon, see [experimental macOS setup](README.md#macos).
+The CUDA commands below also cover upstream features. Benchmarks and validation
 results in this reference are from [alesha-pro/Strata at bf17265](https://github.com/alesha-pro/Strata/tree/bf172658fe448c9697a03ee63ec41270eeee2924).
 
 ![CUDA 13](https://img.shields.io/badge/CUDA-13-76b900)
