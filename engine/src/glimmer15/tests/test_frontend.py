@@ -56,6 +56,25 @@ class FormatTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.complete(request)
 
+    def test_archive_reuse_questions(self):
+        from check_context import questions
+        probes = list(questions(self.fmt, 4096, 16384, "high", True))
+        self.assertEqual([q[0] for q in probes], [50, 5, 25, 75, 95])
+        self.assertEqual(len({q[3] for q in probes}), 5)
+        first = probes[0][1]["messages"][0]["content"].rsplit("\n", 1)[0]
+        for _, req, length, key in probes:
+            self.assertTrue(req["prefix_cache"])
+            text = req["messages"][0]["content"]
+            self.assertEqual(first, text.rsplit("\n", 1)[0])
+            self.assertEqual(text.count(key), 1)
+            self.assertEqual(req["reasoning_effort"], "high")
+            self.assertEqual(len(self.fmt.encode(req["messages"], "high")), length)
+            self.assertLessEqual(length + req["max_tokens"], 4096 + 16384)
+        cold, = questions(self.fmt, 4096, 16384, "xhigh", False)
+        self.assertEqual(cold[2], 4096)
+        self.assertFalse(cold[1]["prefix_cache"])
+        self.assertEqual(cold[1]["reasoning_effort"], "xhigh")
+
     def test_prefill_rates_count_new_tokens_only(self):
         for cached, seconds, expected in [(0, 0.5, 2000), (950, 0.5, 100), (0, 0, 0)]:
             row = dict(n=1000, cached_tokens=cached, pp_s=seconds)

@@ -147,4 +147,9 @@ if(GLIMMER_CUDA)
       ${de_headers} glimmer/target/target_engine.hpp linear.o ${c_objects} ${inference_objects} glimmer_weights)
   add_custom_target(runner ALL DEPENDS glimmer_runner tp_probe)
   add_dependencies(runner block_b block_c block_de)
+  if(GLIMMER_GGUF)
+    add_test(NAME gguf_limits COMMAND ${CMAKE_COMMAND}
+      "-Drunner=${CMAKE_CURRENT_BINARY_DIR}/glimmer_runner"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_gguf_limits.cmake")
+  endif()
 endif()

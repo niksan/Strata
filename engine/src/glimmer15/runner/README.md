@@ -29,7 +29,7 @@ Each rank has its own copy. Pass `--gpu-embed` to store them on the GPU.
 
 | Option | Effect |
 | --- | --- |
-| `--max-ctx N` | Standard context up to 262144, experimental GGUF up to 524288 on one GPU with INT8 KV and a GGUF draft. The KV cache is allocated in full at startup. |
+| `--max-ctx N` | Standard context up to 262144, experimental GGUF up to 1048576 on one GPU with INT8 KV and a GGUF draft. The KV cache is allocated in full at startup. |
 | `--kv-type q4`, `int8`, `auto` | Global KV cache. With GGUF weights `int8` (the default) takes 6968 bytes per token on one GPU, and `q4` stores the values in 4 bits, 5512 bytes. Packed INT4 defaults to its own `q4` format, 4160 bytes. |
 | `--vram-budget 12G` | Pick the KV type and prefill width that fit in 96% of the budget on each GPU, or fail before loading. |
 | `--no-draft` | Run the target alone in server mode. |
@@ -125,12 +125,19 @@ weights, fixed rings, other scratch, graphs and the optional image encoder.
 
 ### Extended text context on one GPU
 
-The resident runner in this fork accepts **262145 to 1048576** slots
-with the packed INT4 model, packed DFlash-2 assistant and q4 global
-KV on one GPU. With a GGUF target and GGUF DFlash-2 draft it accepts up
-to 524288 slots with int8 global KV on one GPU. Extended mode does not
-support `--vram-budget`. The extended
-path sets `GLIMMER_PREFILL=256` if unset and requires `GLIMMER_CHUNK=1024`
+The resident runner accepts **262145 to 1048576** slots on one GPU
+with either of these DFlash-2 configurations.
+
+| Model | Draft | Global KV | Global KV at 1M | Host checkpoints at 1M |
+|---|---|---|---:|---:|
+| packed INT4 | packed | q4 | 4,160 MiB | up to 3.69 GiB |
+| IQ3_S GGUF | Q4_K GGUF | int8 | 6,968 MiB | up to 2.55 GiB |
+
+For GGUF the number of global attention splits stays at or below 128.
+At 1M each split covers 8192 positions instead of 4096 at 512K. The
+grouping can affect rounding. Compare warm and cold requests at the
+same capacity. Extended mode does not support `--vram-budget`.
+The runner sets `GLIMMER_PREFILL=256` if unset and requires `GLIMMER_CHUNK=1024`
 to keep single-row attention within 1024 splits. It grows the prefill
 grid as the prompt advances. The global KV cache stays on the GPU.
 
@@ -167,6 +174,16 @@ directory with `MODEL_DIR` pointing to the model root.
 GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 ../.venv/bin/python ../tests/check_reuse.py \
   --runner ../build/glimmer_runner --model-dir "$MODEL_DIR" --capacity 524288 \
   --length 73728 --host-embed --edit
+```
+
+For IQ3_S at 1M use the same test with the GGUF pair and INT8 KV.
+Set `GGUF` to the directory containing the two files.
+
+```bash
+GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 ../.venv/bin/python ../tests/check_reuse.py \
+  --runner ../build/glimmer_runner --model-dir "$MODEL_DIR" --capacity 1048576 \
+  --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
+  --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" --length 73728 --edit
 ```
 
 ### Prefix reuse up to 262144 slots

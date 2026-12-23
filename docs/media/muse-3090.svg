@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="424" viewBox="0 0 1440 424" role="img" aria-labelledby="title description">
   <title id="title">niksan / Strata · Muse Glimmer 1.5 30B</title>
-  <desc id="description">One RTX 3090. DFlash-2 with packed INT4 up to 1M or IQ3_S up to 512K.</desc>
+  <desc id="description">One RTX 3090. Up to 1M with DFlash-2 on both packed INT4 and IQ3_S.</desc>
   <defs>
     <linearGradient id="wash" x1="0" x2="1" y1="0" y2="0.35">
       <stop stop-color="#0b1019"/><stop offset="0.58" stop-color="#101829"/><stop offset="1" stop-color="#112d39"/>

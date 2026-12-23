@@ -1428,10 +1428,10 @@ int main(int argc,char** argv){
             require(capacity>=32&&capacity<=max_text_capacity,"capacity must be in [32,1048576]");
             if(capacity>standard_capacity){
                 const bool packed=packed_one&&setting("GLIMMER_KV","q4")=="q4";
-                const bool gguf=devices==1&&capacity<=524288&&!gguf_path.empty()&&!draft_path.empty()
+                const bool gguf=devices==1&&!gguf_path.empty()&&!draft_path.empty()
                                 &&setting("GLIMMER_KV","int8")=="int8";
                 require((packed||gguf)&&!no_draft&&!budget,
-                        "above 262144 use one GPU, DFlash-2 and packed INT4 + q4 KV or GGUF + INT8 KV (up to 524288), no budget");
+                        "above 262144 use one GPU, DFlash-2 and packed INT4 + q4 KV or GGUF + INT8 KV, no budget");
                 if(gguf)cerr<<"experimental GGUF context: "<<capacity<<", DFlash-2, INT8 KV\n";
                 // A single query row uses all splits at once. Bound it to
                 // 1024 records per head, even at the last position.

@@ -1,34 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="450" viewBox="0 0 1440 450" role="img" aria-labelledby="title description">
-  <title id="title">Память Muse Glimmer 1.5 30B при разной длине контекста</title>
-  <desc id="description">Глобальный KV-кэш на GPU занимает 260, 2080 и 4160 МиБ. Опция --host-embed переносит 661 МиБ входных эмбеддингов в оперативную память.</desc>
-  <rect width="1440" height="450" fill="#101825"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="492" viewBox="0 0 1440 492" role="img" aria-labelledby="title description">
+  <title id="title">Глобальный KV-кеш в видеопамяти</title>
+  <desc id="description">На 1М глобальный KV-кеш занимает 4 160 МиБ с packed INT4 и 6 968 МиБ с IQ3_S.</desc>
+  <rect width="1440" height="492" fill="#101825"/>
   <g font-family="DejaVu Sans, sans-serif">
-    <text x="54" y="71" font-size="35" font-weight="bold" fill="#f3f6ff">Глобальный KV-кэш</text>
-    <text x="54" y="116" font-size="25" fill="#a2b3c9">На GPU  ·  13 слоёв  ·  4 160 байт на токен</text>
-    <g transform="translate(54 162)" font-size="29" fill="#dbe4f3">
-      <g fill="#23374a">
-        <rect x="114" y="0" width="460" height="32" rx="4"/>
-        <rect x="114" y="74" width="460" height="32" rx="4"/>
-        <rect x="114" y="148" width="460" height="32" rx="4"/>
-      </g>
-      <g fill="#70f5d6">
-        <rect x="114" y="0" width="28.75" height="32" rx="4"/>
-        <rect x="114" y="74" width="230" height="32" rx="4"/>
-        <rect x="114" y="148" width="460" height="32" rx="4"/>
-      </g>
-      <text y="26">64K</text><text x="790" y="26" text-anchor="end">260 МиБ</text>
-      <text y="100">512K</text><text x="790" y="100" text-anchor="end">2 080 МиБ</text>
-      <text y="174">1M</text><text x="790" y="174" text-anchor="end">4 160 МиБ</text>
+    <text x="54" y="66" font-size="35" font-weight="bold" fill="#f3f6ff">Глобальный KV-кеш в видеопамяти</text>
+    <text x="1386" y="63" text-anchor="end" font-size="24" fill="#a2b3c9">13 глобальных слоёв · одна карта</text>
+    <path d="M54 92H1386 M54 398H1386" stroke="#384c62" stroke-width="2"/>
+    <g transform="translate(54 146)" font-size="26">
+      <text font-weight="bold" fill="#70f5d6">packed INT4  ·  Q4 KV</text>
+      <text y="59" fill="#dbe4f3">64K</text>
+      <rect x="95" y="34" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="34" width="13.51" height="31" rx="4" fill="#70f5d6"/>
+      <text x="636" y="59" text-anchor="end" fill="#dbe4f3">260 МиБ</text>
+      <text y="133" fill="#dbe4f3">512K</text>
+      <rect x="95" y="108" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="108" width="108.06" height="31" rx="4" fill="#70f5d6"/>
+      <text x="636" y="133" text-anchor="end" fill="#dbe4f3">2 080 МиБ</text>
+      <text y="207" fill="#dbe4f3">1M</text>
+      <rect x="95" y="182" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="182" width="216.12" height="31" rx="4" fill="#70f5d6"/>
+      <text x="636" y="207" text-anchor="end" fill="#dbe4f3">4 160 МиБ</text>
     </g>
-    <text x="54" y="404" font-size="22" fill="#a2b3c9">Без весов, локального кэша и рабочих буферов CUDA.</text>
-    <path d="M898 48V402" stroke="#384c62" stroke-width="2"/>
-    <text x="954" y="71" font-size="31" font-family="DejaVu Sans Mono, monospace" fill="#b9a3ff">--host-embed</text>
-    <text x="950" y="193" font-size="76" font-weight="bold" fill="#f3f6ff">661 <tspan font-size="46">МиБ</tspan></text>
-    <path d="M959 224H1377" stroke="#9377dd" stroke-width="3"/>
-    <text x="954" y="286" font-size="27" fill="#dbe4f3">
-      <tspan x="954">Входные эмбеддинги</tspan>
-      <tspan x="954" dy="40">переходят в RAM.</tspan>
-      <tspan x="954" dy="58" fill="#70f5d6">Глобальный KV на GPU.</tspan>
-    </text>
+    <g transform="translate(750 146)" font-size="26">
+      <text font-weight="bold" fill="#b9a3ff">IQ3_S  ·  INT8 KV</text>
+      <text y="59" fill="#dbe4f3">64K</text>
+      <rect x="95" y="34" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="34" width="22.62" height="31" rx="4" fill="#b9a3ff"/>
+      <text x="636" y="59" text-anchor="end" fill="#dbe4f3">435,5 МиБ</text>
+      <text y="133" fill="#dbe4f3">512K</text>
+      <rect x="95" y="108" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="108" width="181.00" height="31" rx="4" fill="#b9a3ff"/>
+      <text x="636" y="133" text-anchor="end" fill="#dbe4f3">3 484 МиБ</text>
+      <text y="207" fill="#dbe4f3">1M</text>
+      <rect x="95" y="182" width="362" height="31" rx="4" fill="#23374a"/>
+      <rect x="95" y="182" width="362.00" height="31" rx="4" fill="#b9a3ff"/>
+      <text x="636" y="207" text-anchor="end" fill="#dbe4f3">6 968 МиБ</text>
+    </g>
+    <text x="54" y="452" font-size="23" fill="#a2b3c9">Без весов, локального KV-кеша, буферов CUDA и контрольных точек в оперативной памяти.</text>
   </g>
 </svg>

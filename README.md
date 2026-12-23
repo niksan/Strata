@@ -38,13 +38,13 @@ cd Strata-Muse
 ./muse.sh serve 1m --host-embed
 ```
 
-### Optional IQ3_S model at 512K
+### IQ3_S at 512K and 1M
 
-Run setup first. Keep the same model root for the tokenizer. Download the [IQ3_S target and Q4_K draft](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1558021f127af3bf4450b05a541c8497537e610c/gsq-rco-gguf) separately or reuse local copies. Point `GGUF` at their directory. The 1M preset requires packed INT4.
+Run setup first. Keep the same model root for the tokenizer. Download the [IQ3_S target and Q4_K draft](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1558021f127af3bf4450b05a541c8497537e610c/gsq-rco-gguf) separately or reuse local copies. Point `GGUF` at their directory. If you already have this fork, update it with `git pull --ff-only` and rerun `./muse.sh setup`. For 512K, replace `1m` with `512k`. GGUF uses host memory for input embeddings by default. Omit `--host-embed`.
 
 ```bash
 GGUF=/path/to/gsq-rco-gguf
-./muse.sh serve 512k --reasoning-effort high --max-tokens 0 \
+./muse.sh serve 1m --reasoning-effort high --max-tokens 0 \
   --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
   --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" --kv-type int8
 ```
@@ -64,13 +64,13 @@ Set `temperature` to **0** for greedy DFlash‑2 decoding. Positive temperatures
 
 ## Memory use
 
-![Global KV cache and optional 661 MiB input embedding offload](docs/media/muse-memory-en.svg)
+![Global KV memory on packed INT4 and IQ3_S](docs/media/muse-memory-en.svg)
 
 `--host-embed` maps the packed input embedding table, including its scales and offsets, from pinned system RAM. This saves 693,428,736 bytes of VRAM. The output projection, remaining layer weights and global KV cache stay on the GPU. Use this flag with packed INT4 only. If the model still runs out of VRAM, try a smaller window.
 
 ### Reusing long prompts
 
-At 512K and 1M the engine saves local attention and draft state in system RAM near the end of the prompt and roughly every 32,768 tokens. The maximum storage for these snapshots is 1.85 GiB at 512K with packed INT4, 3.69 GiB at 1M, or 1.28 GiB at 512K with IQ3_S. These figures exclude weights and other buffers. Snapshots are allocated as needed and their memory is retained until shutdown.
+At 512K and 1M the engine saves local attention and draft state in system RAM near the end of the prompt and roughly every 32,768 tokens. The maximum storage for these snapshots is 1.85 GiB at 512K with packed INT4, 3.69 GiB at 1M, or 1.28 GiB at 512K and 2.55 GiB at 1M with IQ3_S. These figures exclude weights and other buffers. Snapshots are allocated as needed and their memory is retained until shutdown.
 
 Check `timings.cached_tokens` for the number of input tokens reused and `timings.prefix_bytes` for allocated snapshot storage. A change to the beginning of a document can require a full read. To force a cold read, send `"prefix_cache": false`. In extended mode this also discards the previous entry and skips saving the current one. For a GPU validation see [the runner guide](engine/src/glimmer15/runner/README.md#extended-text-context-on-one-gpu).
 
@@ -105,10 +105,21 @@ The first command sends a short input. The second fills the available input budg
 - `prefill_tok_s` reports the cold prefill rate. `timings.pp_s` is the prefill duration in seconds.
 - `timings.tok_s` reports decode speed after the first token. `http_s` includes the full HTTP round trip.
 
+### Check five keys and prompt reuse
+
+Start the IQ3_S server above with `1m` and leave it idle until the check.
+Run this in another terminal with the same model directory.
+
+```bash
+./muse.sh check 1m --reasoning-effort high --check-reuse
+```
+
+The check puts random codes at 5%, 25%, 50%, 75% and 95% of the records. It asks for the middle key first, then replaces just the final question four times. Each JSON line reports a result. The first request must start cold. The other four must reuse the document to within 1,024 tokens of the end. Use `--input-tokens 73728` for a shorter check. Restart the server before another reuse check. The check command defaults to `xhigh` unless you specify the effort.
+
 ## Scope and credits
 
 This fork builds on [alesha-pro/Strata at bf17265](https://github.com/alesha-pro/Strata/tree/bf172658fe448c9697a03ee63ec41270eeee2924) and [Niko1221/Strata](https://github.com/Niko1221/Strata). [Meta's model card](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4) describes long-context support. The upper limit here comes from `max_position_embeddings` in the text model configuration.
 
-Contexts above 256K require one GPU and DFlash‑2. Packed INT4 with q4 KV supports up to 1M and GGUF with INT8 KV up to 512K. Multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
+Contexts above 256K require one GPU and DFlash‑2. Both packed INT4 with q4 KV and GGUF with INT8 KV support up to 1M. Multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
 
 [Runner reference](engine/src/glimmer15/runner/README.md) · [Glimmer manual and upstream benchmarks](GLIMMER.md) · [Upstream Qwen guide](QWEN.md) · [Engine license](engine/src/glimmer15/LICENSE)
