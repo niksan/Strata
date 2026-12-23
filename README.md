@@ -4,7 +4,7 @@
 
 # Muse Glimmer 1.5 30B on one RTX 3090
 
-Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card retrieval test](docs/muse-3090/README.md), Muse recovered a random key from the middle of **1,032,176 input tokens**. Reading that prompt took 49 minutes and 42 seconds.
+Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card IQ3_S retrieval test](docs/muse-3090/README.md), Muse found all five random codes in a document with **1,032,176 input tokens**. Each changed question reused 1,031,936 tokens.
 
 | Preset | Context slots | Max input with 16,384 reserved for output | Prompt prefix reuse |
 |---|---:|---:|---|
@@ -40,7 +40,9 @@ cd Strata-Muse
 
 ### IQ3_S at 512K and 1M
 
-Run setup first. Keep the same model root for the tokenizer. Download the [IQ3_S target and Q4_K draft](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1558021f127af3bf4450b05a541c8497537e610c/gsq-rco-gguf) separately or reuse local copies. Point `GGUF` at their directory. If you already have this fork, update it with `git pull --ff-only` and rerun `./muse.sh setup`. For 512K, replace `1m` with `512k`. GGUF uses host memory for input embeddings by default. Omit `--host-embed`.
+For a new checkout, follow the quick start through the weight download. To update an existing checkout, run `git pull --ff-only` and rerun `./muse.sh setup`.
+
+Keep the same model root for the tokenizer. Download the [IQ3_S target and Q4_K draft](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1558021f127af3bf4450b05a541c8497537e610c/gsq-rco-gguf) separately or reuse local copies. Point `GGUF` at their directory. For 512K, replace `1m` with `512k`. GGUF uses host memory for input embeddings by default. Omit `--host-embed`.
 
 ```bash
 GGUF=/path/to/gsq-rco-gguf
@@ -76,6 +78,8 @@ Check `timings.cached_tokens` for the number of input tokens reused and `timings
 
 ## Measurements on one RTX 3090
 
+**IQ3_S at 1M with prompt reuse.** The first request with 1,032,176 input tokens took 19 min 43 s. Prefill averaged 876.42 tok/s. After changing only the question at the end, median time to the complete reply was 5.75 seconds. The model returned 5 of 5 random codes exactly. [All five requests and memory use](docs/muse-3090/README.md)
+
 These original packed INT4 measurements predate extended prompt reuse. Each row is one cold request to find a random key near the middle of a numbered list. The tests used `xhigh`, DFlash‑2, temperature 0, mapped input embeddings and the optional control vector from the model package. The launcher leaves the vector off by default.
 
 | Preset | Input tokens | Prefill, tok/s | Decode, tok/s | Exact key |
@@ -102,7 +106,7 @@ Start the server, then run a check from the repository root in another terminal.
 The first command sends a short input. The second fills the available input budget and can take over an hour. [The test](engine/src/glimmer15/tests/check_context.py) generates a fresh key, sizes the prompt with the model tokenizer and compares the visible answer with that key.
 
 - `exact` reports a match. The check exits with code 1 on a mismatch.
-- `prefill_tok_s` reports the cold prefill rate. `timings.pp_s` is the prefill duration in seconds.
+- `prefill_tok_s` reports the prefill rate for newly processed tokens. `timings.pp_s` is the prefill duration in seconds.
 - `timings.tok_s` reports decode speed after the first token. `http_s` includes the full HTTP round trip.
 
 ### Check five keys and prompt reuse

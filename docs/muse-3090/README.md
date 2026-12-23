@@ -2,11 +2,46 @@
 
 # Context retrieval on a single RTX 3090
 
+## IQ3_S at 1M with prompt reuse
+
+December 23, 2026 · [e93fe610d](https://github.com/niksan/Strata/tree/e93fe610d56b15e5988c2da121c47365be6fb2f6) · one 24 GB RTX 3090 · 32 GB of system RAM
+
+We put five random codes in a numbered list. The first request had 1,032,176 input tokens and asked for the middle code. The next four changed only the question at the end of the list. Each request omitted all previous answers. Positions refer to the number of records. **5/5** is the exact-match count on this single document.
+
+[Answers, counters and cache checks](iq3-s-1m.json) · [Prefill intervals](iq3-s-1m-prefill.csv)
+
+| Record position | Input | Reused | Prefill, s | Output | Decode, tok/s | HTTP, s | Exact |
+|---:|---:|---:|---:|---:|---:|---:|:---:|
+| 50% | 1,032,176 | 0 | 1,177.72 | 230 | 77.53 | 1,183.16 | Yes |
+| 5% | 1,032,175 | 1,031,936 | 0.59 | 268 | 81.80 | 6.33 | Yes |
+| 25% | 1,032,175 | 1,031,936 | 0.62 | 290 | 71.89 | 7.23 | Yes |
+| 75% | 1,032,175 | 1,031,936 | 0.61 | 188 | 95.51 | 5.17 | Yes |
+| 95% | 1,032,175 | 1,031,936 | 0.61 | 188 | 95.29 | 5.12 | Yes |
+
+The first prefill took **19 min 38 s** at **876.42 tok/s** on average. The full first HTTP request took 19 min 43 s. Each changed question reused 1,031,936 tokens and processed just 239 new ones. Median time to the end of the reply across the four requests was 5.75 s. HTTP time includes server tokenization, prefill and generation with reasoning. It excludes client document preparation. The first 32,768 tokens took 15.56 s, and the last full block of the same size took 54.87 s.
+
+Peak device memory including the desktop was 21,156 MiB. The runner process alone peaked at 20,048 MiB. We sampled nvidia-smi every 2 and 3 seconds respectively. Shorter spikes may have been missed. The runner allocated 2.55 GiB of system RAM for checkpoints.
+
+A separate 73,728-token replay checked exact continuation, question replacement and an edited code inside the document. All three returned the same output token IDs as their cold controls. After the record edit, the engine restored 32,768 tokens and returned the updated code.
+
+To reproduce, follow the [IQ3_S setup](../../README.md) with the `1m` preset. With a fresh server, run these checks in a second terminal.
+
+```bash
+./muse.sh check 1m --reasoning-effort high --input-tokens 4096
+./muse.sh check 1m --reasoning-effort high --check-reuse
+```
+
+**Settings for this run** · IQ3_S GGUF · DFlash-2 Q4_K · INT8 KV · high · temperature 0 · top_k 1 · prefill 256 · CUDA Graph · control vector off.
+
+The packed INT4 runs below used a different effort, control vector and cache configuration. These timings describe separate experiments.
+
+## Earlier packed INT4 runs
+
 On December 22, 2026, we ran one short request and one full-budget request per preset. Each prompt included a new random key near the middle of a numbered list. A pass required the visible answer to match the key exactly after trimming whitespace.
 
 [Responses and timings (JSON)](measurements.json) · [1M prefill trace (CSV)](prefill-1m.csv) · [Test code](../../engine/src/glimmer15/tests/check_context.py)
 
-## Maximum input for each preset
+### Maximum input for each preset
 
 | Preset | Input | Output | Prefill, s | Prefill, tok/s | Decode, tok/s | HTTP, s | Peak MiB | Exact key |
 |---|---:|---:|---:|---:|---:|---:|---:|:---:|
@@ -18,7 +53,7 @@ HTTP time covers the round trip after loading the weights. Prefill speed equals 
 
 Peak VRAM is the highest device-wide `memory.used` reading during the entire server session, including model loading, both requests and desktop use. Sampling with `nvidia-smi` every two seconds can miss shorter peaks.
 
-## How prefill slows down
+### How prefill slows down
 
 ![Throughput from the start and in each interval of the 1M request](../media/muse-prefill-en.svg)
 
@@ -26,7 +61,7 @@ Reading the first 32,768 tokens took 19.32 seconds. Reading the same number from
 
 The green line shows the running average. The dashed line shows throughput between consecutive progress readings. The runner reports elapsed time every 128 prefill blocks. The last point uses the final `pp_s` reading and includes the end of prefill. The final interval covers 16,368 tokens.
 
-## Short requests on the same servers
+### Short requests on the same servers
 
 | Preset | Input | Output | Prefill, s | Prefill, tok/s | Decode, tok/s | HTTP, s | Exact key |
 |---|---:|---:|---:|---:|---:|---:|:---:|
@@ -36,7 +71,7 @@ The green line shows the running average. The dashed line shows throughput betwe
 
 The short request ran first on each server, followed by the long request with prefix reuse disabled. Random keys and reasoning lengths vary. Each result represents one completion. These runs measure latency and key retrieval. They do not establish coding or reasoning quality.
 
-## Reproduce the test
+### Reproduce the test
 
 - Linux x86‑64, AMD Ryzen 5 3600, 32 GB RAM, one RTX 3090 24 GB, driver 580.196.07, CUDA Toolkit 13.4.92, Python 3.14.4.
 - [Pinned weights](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1e3cad120af5eb8b54b021ffd9ad09233bb64f55) in the original packed INT4 format, DFlash‑2, q4 KV, A8, FP32 and one client. The measured runs enabled the optional control vector at scale 1.0 on layers 1–51. The launcher leaves it off by default.
