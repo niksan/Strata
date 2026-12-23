@@ -9,14 +9,15 @@ revision=1e3cad120af5eb8b54b021ffd9ad09233bb64f55
 
 usage() {
     cat <<'HELP'
-./muse.sh setup                        Build the runner and local Python environment
+./muse.sh setup                        Build the INT4 + GGUF runner and local Python environment
 ./muse.sh download [--dry-run]         Download pinned INT4 weights and DFlash-2
 ./muse.sh serve 64k|512k|1m [options]   Local API on 127.0.0.1:18000
 ./muse.sh chat  64k|512k|1m [options]   Interactive chat or --prompt TEXT
 ./muse.sh check 64k|512k|1m [options]   Test retrieval through a running local API
 
 Set MODEL_DIR to reuse an existing model directory. Use --host-embed for
-packed input embeddings in RAM. The check command fills the whole window
+packed input embeddings in RAM. With serve or chat, --max-tokens 0 uses the
+remaining window. The check command fills the whole window
 unless you pass --input-tokens N. A full 1m check can take over an hour.
 HELP
 }
@@ -28,8 +29,8 @@ case "${1:-}" in
         done
         python3 -m venv "$engine/.venv"
         "$python" -m pip install --disable-pip-version-check 'tokenizers==0.22.2' 'jinja2==3.1.6' 'huggingface_hub==1.33.0'
-        cmake -S "$engine" -B "$engine/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86
-        cmake --build "$engine/build" --target runner test_requests check_layout -j "${JOBS:-3}"
+        cmake -S "$engine" -B "$engine/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 -DGLIMMER_GGUF=ON
+        cmake --build "$engine/build" --target runner test_requests test_prefix check_layout -j "${JOBS:-3}"
         ctest --test-dir "$engine/build" --output-on-failure
         exit 0 ;;
     download|serve|chat|check) ;;

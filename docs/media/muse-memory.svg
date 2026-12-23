@@ -28,7 +28,7 @@
     <text x="954" y="286" font-size="27" fill="#dbe4f3">
       <tspan x="954">Входные эмбеддинги</tspan>
       <tspan x="954" dy="40">переходят в RAM.</tspan>
-      <tspan x="954" dy="58" fill="#70f5d6">KV-кэш остаётся на GPU.</tspan>
+      <tspan x="954" dy="58" fill="#70f5d6">Глобальный KV на GPU.</tspan>
     </text>
   </g>
 </svg>

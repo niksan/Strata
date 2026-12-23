@@ -26,6 +26,36 @@ class FormatTest(unittest.TestCase):
     def setUpClass(cls):
         cls.fmt = ChatFormat(root)
 
+    def test_remaining_window_and_cache_flag(self):
+        from io import StringIO
+        from types import SimpleNamespace
+        from glimmer_serve import Runner
+        runner = Runner.__new__(Runner)
+        runner.args = SimpleNamespace(max_tokens=0, capacity=524288, reasoning_effort="high")
+        runner.format = self.fmt
+        runner.proc = SimpleNamespace(stdin=StringIO())
+        messages = [{"role": "user", "content": "Give just the code."}]
+        request = dict(messages=messages, prefix_cache=False)
+        remaining = runner.args.capacity - len(self.fmt.encode(messages, "high")) - 16
+        class Sent(Exception):
+            pass
+        def read():
+            raise Sent
+        runner.read = read
+        for override, limit in [({}, remaining), (dict(max_tokens=16385), 16385),
+                                (dict(max_tokens=10, max_completion_tokens=6), 6)]:
+            with self.assertRaises(Sent):
+                runner.complete(dict(request, **override))
+            params = json.loads(runner.proc.stdin.getvalue().splitlines()[-1])
+            self.assertEqual(params["max_tokens"], limit)
+            self.assertIs(params["reuse"], False)
+        for limit in [remaining + 1, -1, True, 1.5]:
+            with self.assertRaises(ValueError):
+                runner.complete(dict(request, max_tokens=limit))
+        runner.args.capacity -= remaining
+        with self.assertRaises(ValueError):
+            runner.complete(request)
+
     def test_prefill_rates_count_new_tokens_only(self):
         for cached, seconds, expected in [(0, 0.5, 2000), (950, 0.5, 100), (0, 0, 0)]:
             row = dict(n=1000, cached_tokens=cached, pp_s=seconds)

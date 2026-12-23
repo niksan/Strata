@@ -24,6 +24,9 @@ target_include_directories(glimmer_host PUBLIC . PRIVATE ${JSON_INCLUDE})
 add_executable(test_requests tests/test_requests.cpp)
 target_link_libraries(test_requests PRIVATE glimmer_host)
 add_test(NAME requests COMMAND test_requests)
+add_executable(test_prefix tests/test_prefix.cpp)
+target_include_directories(test_prefix PRIVATE .)
+add_test(NAME prefix COMMAND test_prefix)
 add_test(NAME layout COMMAND check_layout)
 set_tests_properties(layout PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;CUDA_VISIBLE_DEVICES=")
 if(MODELS)
@@ -140,7 +143,7 @@ if(GLIMMER_CUDA)
   add_custom_command(OUTPUT glimmer_runner
     COMMAND ${NVCC} ${flags} ${gguf_flags} -O3 -Xcompiler=-fopenmp -L${bin}/../lib ${CMAKE_CURRENT_SOURCE_DIR}/runner/glimmer_runner.cu
       linear.o ${c_objects} ${inference_objects} $<TARGET_FILE:glimmer_weights> $<TARGET_FILE:glimmer_host> -lgomp -lcrypto ${lt_link} -o glimmer_runner
-    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
+    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/prefix.hpp runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
       ${de_headers} glimmer/target/target_engine.hpp linear.o ${c_objects} ${inference_objects} glimmer_weights)
   add_custom_target(runner ALL DEPENDS glimmer_runner tp_probe)
   add_dependencies(runner block_b block_c block_de)

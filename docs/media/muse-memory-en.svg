@@ -28,7 +28,7 @@
     <text x="954" y="286" font-size="27" fill="#dbe4f3">
       <tspan x="954">Input embeddings move</tspan>
       <tspan x="954" dy="40">to host RAM.</tspan>
-      <tspan x="954" dy="58" fill="#70f5d6">KV stays on the GPU.</tspan>
+      <tspan x="954" dy="58" fill="#70f5d6">Global KV stays on GPU.</tspan>
     </text>
   </g>
 </svg>

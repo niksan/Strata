@@ -133,8 +133,8 @@ class Runner:
         if stream and send is None:
             fail("stream requires an event sink")
         limit = request.get("max_completion_tokens", request.get("max_tokens", self.args.max_tokens))
-        if type(limit) is not int or not 1 <= limit <= 16384:
-            fail("max_tokens must be an integer in [1,16384]")
+        if type(limit) is not int or limit < 0:
+            fail("max_tokens must be a non-negative integer")
         policy = Policy(request)
         effort = request.get("reasoning_effort", self.args.reasoning_effort)
         urls = []
@@ -144,7 +144,10 @@ class Runner:
                 from glimmer_vision import Vision
                 self.vision = Vision(self.args.model_dir, self.args.vision_device)
             ids, images = self.vision.prepare(ids, urls, self.format.tok)
-        if len(ids) + limit + 16 > self.args.capacity:
+        # A zero server budget allows the response to use the rest of the window.
+        if limit == 0:
+            limit = self.args.capacity - len(ids) - 16
+        if limit < 1 or len(ids) + limit + 16 > self.args.capacity:
             fail("prompt and output exceed capacity minus 16 reserved tokens")
         params = {k: request[k] for k in ("temperature", "top_k", "top_p", "min_p", "seed")
                   if request.get(k) is not None}
@@ -329,7 +332,7 @@ def main():
     parser.add_argument("--gpus", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--vision-device", choices=("auto", "gpu", "cpu"), default="auto")
     parser.add_argument("--capacity", "--max-context", "--max-ctx", type=int, default=12288)
-    parser.add_argument("--max-tokens", type=int, default=2048)
+    parser.add_argument("--max-tokens", type=int, default=2048, help="0 uses the remaining context")
     parser.add_argument("--reasoning-effort", choices=EFFORTS, default="low")
     parser.add_argument("--cvec", type=Path)
     parser.add_argument("--cvec-scale", type=float)

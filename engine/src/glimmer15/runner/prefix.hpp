@@ -1,0 +1,50 @@
+#pragma once
+#include <array>
+#include <stdexcept>
+
+namespace glimmer {
+// One slot near the latest question, one per 32K boundary. Store actual
+// positions, since a continuation after a reply can start off a block boundary.
+struct PrefixIndex {
+    static constexpr int stride=32768, direct=-2;
+    struct Hit { int count=0, slot=-1; };
+    std::array<int,1048576/stride> ends{};
+    bool live=false;
+
+    // Packed A8 uses different kernels for 16-row decode and wide prefill.
+    // Reprocess its generated suffix from a prompt checkpoint so the input
+    // uses the same block boundaries as a cold pass.
+    static bool can_reuse_decode(bool gguf,bool serial){return gguf&&!serial;}
+
+    Hit choose(int common,int previous) const {
+        if(live && previous && common==previous) return {common,direct};
+        Hit best;
+        for(int i=0;i<int(ends.size());++i)
+            if(ends[i]>best.count && ends[i]<=common) best={ends[i],i};
+        return best;
+    }
+    void cut(int valid){
+        live=false;
+        for(int& pos:ends) if(pos>valid) pos=0;
+    }
+    void clear(){cut(0);}
+    void note(int i,int pos){
+        if(i<0||i>=int(ends.size())||pos<1)throw std::invalid_argument("invalid checkpoint");
+        ends[i]=pos;
+    }
+    // Draft projection needs no earlier draft rows. Skip rows that expire
+    // before both the next checkpoint and the first proposal. A periodic
+    // checkpoint may cross the boundary by up to one batch.
+    static bool skip_draft(int end,int prompt,int batch,int window,bool retain){
+        if(prompt-end<window)return false;
+        if(!retain)return true;
+        const int offset=end%stride;
+        return prompt-end>=window+batch+128 && offset>=batch && offset<=stride-window;
+    }
+    int slot(int from,int end,int prompt,int batch) const {
+        if(end/stride!=from/stride)return end/stride;
+        // Leave enough uncached rows for common edits to the final question.
+        return prompt-end>=128 && prompt-end<128+batch ? 0 : -1;
+    }
+};
+}

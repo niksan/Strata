@@ -34,7 +34,7 @@ bool parse_request(const std::string& line,int capacity,int vocab,
     auto& input=j.at("ids");
     auto& limit=j.at("max_tokens");
     if(!input.is_array() || input.empty() || !limit.is_number_unsigned() ||
-       limit.get<uint64_t>()<1 || limit.get<uint64_t>()>16384) return false;
+       limit.get<uint64_t>()<1 || capacity<=16 || limit.get<uint64_t>()>uint64_t(capacity-16)) return false;
     tokens=limit.get<int>();
     if(input.size()+tokens+16>size_t(capacity)) return false;
     ids.clear();

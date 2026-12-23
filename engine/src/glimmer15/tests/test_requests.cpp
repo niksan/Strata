@@ -20,6 +20,11 @@ int main() try {
         throw std::runtime_error("state after invalid input");
 
     glimmer::Options options;
+    if (!glimmer::parse_request(R"({"ids":[42],"max_tokens":524271})",524288,202048,ids,tokens,&options) ||
+        tokens != 524271 ||
+        glimmer::parse_request(R"({"ids":[42],"max_tokens":524272})",524288,202048,ids,tokens,&options) ||
+        glimmer::parse_request(R"({"ids":[42],"max_tokens":4294967297})",524288,202048,ids,tokens,&options))
+        throw std::runtime_error("answer may fill the window up to the speculative reserve");
     for(int capacity:{65536,262144,524288,1048576}){
         const int n=capacity-16384-16;
         std::string input=R"({"ids":[0)";

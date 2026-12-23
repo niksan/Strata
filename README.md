@@ -4,15 +4,15 @@
 
 # Muse Glimmer 1.5 30B on one RTX 3090
 
-Run Muse locally with its original packed INT4 weights and DFlash‑2 assistant. One build offers three context presets, all with a prefill width of 256. In a [single-card retrieval test](docs/muse-3090/README.md), Muse recovered a random key from the middle of **1,032,176 input tokens**. Reading that prompt took 49 minutes and 42 seconds.
+Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card retrieval test](docs/muse-3090/README.md), Muse recovered a random key from the middle of **1,032,176 input tokens**. Reading that prompt took 49 minutes and 42 seconds.
 
 | Preset | Context slots | Max input with 16,384 reserved for output | Prompt prefix reuse |
 |---|---:|---:|---|
 | `64k` | 65,536 | 49,136 | Yes |
-| `512k` | 524,288 | 507,888 | No |
-| `1m` | 1,048,576 | 1,032,176 | No |
+| `512k` | 524,288 | 507,888 | Yes, with checkpoints |
+| `1m` | 1,048,576 | 1,032,176 | Yes, with checkpoints |
 
-**Start with `64k` for conversation.** The experimental `512k` and `1m` presets suit single requests over large documents. They read the full chat history again on every turn. Chat formatting counts toward the input length. Speculative decoding reserves another 16 slots.
+The experimental `512k` and `1m` presets reuse the previous request in the same server process. IQ3_S can also reuse the generated reply on an exact continuation. Packed INT4 reads the reply again from a prompt checkpoint to preserve rounding. After an edit it resumes at a saved position before the change. Always send the full conversation. Chat formatting counts toward the input length. Speculative decoding reserves another 16 slots.
 
 ## Quick start
 
@@ -38,6 +38,17 @@ cd Strata-Muse
 ./muse.sh serve 1m --host-embed
 ```
 
+### Optional IQ3_S model at 512K
+
+Run setup first. Keep the same model root for the tokenizer. Download the [IQ3_S target and Q4_K draft](https://huggingface.co/alesha-pro/Muse-Glimmer-1.5-30B-Uncensored-Strata/tree/1558021f127af3bf4450b05a541c8497537e610c/gsq-rco-gguf) separately or reuse local copies. Point `GGUF` at their directory. The 1M preset requires packed INT4.
+
+```bash
+GGUF=/path/to/gsq-rco-gguf
+./muse.sh serve 512k --reasoning-effort high --max-tokens 0 \
+  --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
+  --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" --kv-type int8
+```
+
 ## Connect a client
 
 Use `http://127.0.0.1:18000/v1` as the OpenAI-compatible base URL and `muse-glimmer` as the model ID. By default the server listens on localhost. Wait for the weights to load and for the server to print `Serving on`, then open another terminal.
@@ -49,19 +60,23 @@ curl -sS http://127.0.0.1:18000/v1/chat/completions \
   -d '{"model":"muse-glimmer","messages":[{"role":"user","content":"What is 37 times 19?"}],"temperature":0}'
 ```
 
-Set `temperature` to **0** for greedy DFlash‑2 decoding. Positive temperatures use serial sampling. The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Override the effort with `--reasoning-effort high`, for example. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
+Set `temperature` to **0** for greedy DFlash‑2 decoding. Positive temperatures use serial sampling. The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
 
 ## Memory use
 
 ![Global KV cache and optional 661 MiB input embedding offload](docs/media/muse-memory-en.svg)
 
-`--host-embed` maps the packed input embedding table, including its scales and offsets, from pinned system RAM. This saves 693,428,736 bytes of VRAM. The output projection, remaining layer weights and KV cache stay on the GPU. You can use this flag with any of the three presets. If the model still runs out of VRAM, try a smaller window.
+`--host-embed` maps the packed input embedding table, including its scales and offsets, from pinned system RAM. This saves 693,428,736 bytes of VRAM. The output projection, remaining layer weights and global KV cache stay on the GPU. Use this flag with packed INT4 only. If the model still runs out of VRAM, try a smaller window.
 
-Above 262,144 slots, the engine stops saving and restoring prompt snapshots. A full 1M history would otherwise use about 59 GiB of host RAM just for snapshots. Attention uses 1,024-token chunks and a bounded workspace. The original weights and positional encoding settings are unchanged.
+### Reusing long prompts
+
+At 512K and 1M the engine saves local attention and draft state in system RAM near the end of the prompt and roughly every 32,768 tokens. The maximum storage for these snapshots is 1.85 GiB at 512K with packed INT4, 3.69 GiB at 1M, or 1.28 GiB at 512K with IQ3_S. These figures exclude weights and other buffers. Snapshots are allocated as needed and their memory is retained until shutdown.
+
+Check `timings.cached_tokens` for the number of input tokens reused and `timings.prefix_bytes` for allocated snapshot storage. A change to the beginning of a document can require a full read. To force a cold read, send `"prefix_cache": false`. In extended mode this also discards the previous entry and skips saving the current one. For a GPU validation see [the runner guide](engine/src/glimmer15/runner/README.md#extended-text-context-on-one-gpu).
 
 ## Measurements on one RTX 3090
 
-Each row is one cold request to find a random key near the middle of a numbered list. The tests used `xhigh`, DFlash‑2, temperature 0, mapped input embeddings and the optional control vector from the model package. The launcher leaves the vector off by default.
+These original packed INT4 measurements predate extended prompt reuse. Each row is one cold request to find a random key near the middle of a numbered list. The tests used `xhigh`, DFlash‑2, temperature 0, mapped input embeddings and the optional control vector from the model package. The launcher leaves the vector off by default.
 
 | Preset | Input tokens | Prefill, tok/s | Decode, tok/s | Exact key |
 |---|---:|---:|---:|:---:|
@@ -94,6 +109,6 @@ The first command sends a short input. The second fills the available input budg
 
 This fork builds on [alesha-pro/Strata at bf17265](https://github.com/alesha-pro/Strata/tree/bf172658fe448c9697a03ee63ec41270eeee2924) and [Niko1221/Strata](https://github.com/Niko1221/Strata). [Meta's model card](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4) describes long-context support. The upper limit here comes from `max_position_embeddings` in the text model configuration.
 
-Contexts above 256K target single-GPU text inference with packed INT4, DFlash‑2 and q4 KV. GGUF, multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
+Contexts above 256K require one GPU and DFlash‑2. Packed INT4 with q4 KV supports up to 1M and GGUF with INT8 KV up to 512K. Multi-GPU and offline plans retain the earlier cap. The desktop app and `strata launch` do not select this backend. The original Qwen code is also in this repository.
 
 [Runner reference](engine/src/glimmer15/runner/README.md) · [Glimmer manual and upstream benchmarks](GLIMMER.md) · [Upstream Qwen guide](QWEN.md) · [Engine license](engine/src/glimmer15/LICENSE)

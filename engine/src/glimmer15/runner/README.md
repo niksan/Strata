@@ -29,7 +29,7 @@ Each rank has its own copy. Pass `--gpu-embed` to store them on the GPU.
 
 | Option | Effect |
 | --- | --- |
-| `--max-ctx N` | Context up to 262144. The KV cache is allocated in full at startup. |
+| `--max-ctx N` | Standard context up to 262144, experimental GGUF up to 524288 on one GPU with INT8 KV and a GGUF draft. The KV cache is allocated in full at startup. |
 | `--kv-type q4`, `int8`, `auto` | Global KV cache. With GGUF weights `int8` (the default) takes 6968 bytes per token on one GPU, and `q4` stores the values in 4 bits, 5512 bytes. Packed INT4 defaults to its own `q4` format, 4160 bytes. |
 | `--vram-budget 12G` | Pick the KV type and prefill width that fit in 96% of the budget on each GPU, or fail before loading. |
 | `--no-draft` | Run the target alone in server mode. |
@@ -103,7 +103,7 @@ first token. Statistics exclude the initial weight load. Invalid input
 returns an error object. An inference failure exits the process. Diagnostics
 go to stderr. Send a line containing `QUIT` between requests or close stdin to release all ranks.
 
-Use 1 to 16384 output tokens. Input length plus the output budget plus
+The stdio protocol takes a positive integer output budget. With the Python frontend, `--max-tokens 0` computes the remaining budget after tokenization. Input length plus the output budget plus
 16 speculative slots must fit the configured capacity. Use `--capacity`
 or `--max-context` (default 12288, minimum 32). Standard configurations and
 offline plans are limited to 262144. Above 32768 the runner uses
@@ -127,7 +127,9 @@ weights, fixed rings, other scratch, graphs and the optional image encoder.
 
 The resident runner in this fork accepts **262145 to 1048576** slots
 with the packed INT4 model, packed DFlash-2 assistant and q4 global
-KV on one GPU. Do not pass GGUF options or a VRAM budget. The extended
+KV on one GPU. With a GGUF target and GGUF DFlash-2 draft it accepts up
+to 524288 slots with int8 global KV on one GPU. Extended mode does not
+support `--vram-budget`. The extended
 path sets `GLIMMER_PREFILL=256` if unset and requires `GLIMMER_CHUNK=1024`
 to keep single-row attention within 1024 splits. It grows the prefill
 grid as the prompt advances. The global KV cache stays on the GPU.
@@ -137,9 +139,35 @@ on a single GPU with packed INT4. The table occupies 693428736 bytes,
 including scales and offsets. The LM head remains on the GPU.
 This option is independent of capacity. See the [launcher](../../../../muse.sh).
 
-Above 262144 slots the runner skips both saving and restoring prompt
-snapshots. A full million-token history would otherwise occupy about
-59 GiB of host RAM. Every request starts with zero cached tokens.
+In extended mode send the full history with each request. When every
+committed token matches, greedy GGUF decoding reuses live target and draft KV,
+including the generated reply except its last token. The last emitted token
+has no KV until the next round. Packed INT4 uses a prompt checkpoint even for
+an exact continuation. A8 decode and wide prefill can round differently.
+Ordinary chat templates often omit reasoning
+or replace control tokens. On a partial match the runner restores a local
+snapshot from at or before the first difference. It saves one near the end
+of prefill and one per 32768 positions. A miss starts from zero.
+Snapshots contain the preceding 2048 local target and draft rows, including
+any partial INT8 blocks. At most 16 slots at 512K or 32 at 1M are allocated.
+`prefix_bytes` counts allocated host snapshot storage. `cached_tokens` counts
+reused input. Setting `"reuse": false` (HTTP `"prefix_cache": false`) invalidates
+the entry and disables snapshot writes for that request in extended mode.
+
+The target processes every new token. During extended prefill the runner skips
+draft projections that will leave the draft window before any snapshot or
+proposal can use them. `draft_skipped` counts those rows. Set
+`GLIMMER_NO_DRAFT_SKIP=1` to compute all draft rows for comparison.
+
+To check continuation, an edited record, a different document and cold
+controls with the packed model, stop other servers and run from this
+directory with `MODEL_DIR` pointing to the model root.
+
+```bash
+GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 ../.venv/bin/python ../tests/check_reuse.py \
+  --runner ../build/glimmer_runner --model-dir "$MODEL_DIR" --capacity 524288 \
+  --length 73728 --host-embed --edit
+```
 
 ### Prefix reuse up to 262144 slots
 

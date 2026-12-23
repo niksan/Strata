@@ -13,6 +13,7 @@
 #endif
 #include "control.hpp"
 #include "request.hpp"
+#include "prefix.hpp"
 #include <iostream>
 #include <cstring>
 #include <algorithm>
@@ -268,17 +269,28 @@ struct Rank: t::Linear {
     // attention already has linear storage on the device. The two local
     // rings wrap independently and decode can overwrite both completely.
     vector<std::unique_ptr<char[]>> history;
-    void transfer(int from,int to,bool restore){
+    size_t history_bytes=0;
+    void transfer(int from,int to,bool restore,int slot=-1){
+        // The small-context path keeps dense absolute pages. Each extended
+        // checkpoint holds ONE local window; global KV stays on the GPU.
+        const bool sparse=slot>=0;
+        require(!sparse||(to-from<=d::W&&slot<int(glimmer::PrefixIndex{}.ends.size())),
+                "invalid checkpoint range");
         // Blocks of 32 positions for 8-bit attention, else rows of K and V.
         const int groups=cfg.heads==32?2:1,unit=w.split8?32:1,ring=w.split8?t::ring8/32:t::ring;
         const int bytes=groups*(w.split8?int(sizeof(t::KVBlock)):256),arrays=w.split8?39:78;
         constexpr int draft_bytes=d::K*sizeof(B);
+        // An unaligned GGUF window can span 65 blocks of 32 rows.
+        auto units=[&](int width){return d::W/width+int(sparse&&width>1);};
         while(from<to){
-            int page=from/d::W,off=from%d::W;
-            int count=std::min(to-from,d::W-off);
-            if(int(history.size())<=page){
-                require(!restore&&page==int(history.size()),"missing prompt page");
-                history.emplace_back(new char[size_t(d::W)*(arrays*(bytes/unit)+10*draft_bytes)]);
+            int page=sparse?slot:from/d::W,off=from%d::W;
+            int count=sparse?to-from:std::min(to-from,d::W-off);
+            if(int(history.size())<=page)history.resize(page+1);
+            if(!history[page]){
+                require(!restore,"missing prompt page");
+                size_t size=size_t(arrays)*bytes*units(unit)+size_t(d::W)*10*draft_bytes;
+                history[page].reset(new char[size]);
+                history_bytes+=size;
             }
             char* base=history[page].get();
             // All units that hold any of the rows.
@@ -287,11 +299,11 @@ struct Rank: t::Linear {
                 for(int i=from/unit,n;i<end;i+=n){
                     n=std::min(end-i,ring-i%ring);
                     auto gpu=static_cast<char*>(device)+size_t(i%ring)*bytes;
-                    auto cpu=base+size_t(i%(d::W/unit))*bytes;
+                    auto cpu=base+size_t(sparse?i-from/unit:i%(d::W/unit))*bytes;
                     if(restore)CU(cudaMemcpy(gpu,cpu,size_t(n)*bytes,cudaMemcpyHostToDevice));
                     else CU(cudaMemcpy(cpu,gpu,size_t(n)*bytes,cudaMemcpyDeviceToHost));
                 }
-                base+=size_t(d::W/unit)*bytes;
+                base+=size_t(units(unit))*bytes;
             };
             for(int i=0;i<52;i++)if(i%4!=3){
                 copy(w.keys[i],ring,bytes,unit);
@@ -843,7 +855,7 @@ struct Rank: t::Linear {
         CU(cudaMemcpyAsync(host,out,sizeof(*out),cudaMemcpyDeviceToHost,stream));
         mark("end");
     }
-    void reset(const vector<int>& ids,int tokens,string precision,string wire_name,int cached=0){
+    void reset(const vector<int>& ids,int tokens,string precision,string wire_name,int cached=0,int slot=-1){
         use();
         if(head.l.ggml)mode=bf16;
         else if(precision=="a8")mode=int8;
@@ -864,7 +876,8 @@ struct Rank: t::Linear {
         CU(cudaMemcpy(state,&init,sizeof(init),cudaMemcpyHostToDevice));
         t::State target{cached,0,0,0};
         CU(cudaMemcpy(w.state,&target,sizeof(target),cudaMemcpyHostToDevice));
-        if(cached)transfer(std::max(0,cached-d::W),cached,true);
+        if(cached&&slot!=glimmer::PrefixIndex::direct)
+            transfer(std::max(0,cached-d::W),cached,true,slot);
         if(save)CU(cudaMemset(cache,0,5*sizeof(d::Cache)));
         CU(cudaMemcpy(prompt+cached,ids.data()+cached,(ids.size()-cached)*4,cudaMemcpyHostToDevice));
         CU(cudaDeviceSynchronize());
@@ -988,14 +1001,13 @@ struct Session {
         require(dst.good()&&written==test.tokens,"teacher output size");
         cout<<name<<" "<<tag<<" rows="<<written<<std::endl;
     }
+    glimmer::PrefixIndex checkpoints;
     vector<int> previous;
     vector<uint16_t> previous_image;
     void run(const Case& test,Options* options=nullptr){
         bool resident=options!=nullptr;
-        // The prefix snapshots alone would need about 59 GiB for 1M.
-        // Suppress writes as well as reads, even on a cold request.
         const bool extended=ranks.front()->allocation>standard_capacity;
-        const bool retain=resident&&!extended;
+        const bool retain=resident&&(!extended||options->reuse);
         const bool drafts=ranks[0]->cache!=nullptr;
         bool sampling=resident&&options->temperature>0;
         const char* audit=resident?getenv("GLIMMER_STDIO_LOGITS"):nullptr;
@@ -1009,6 +1021,18 @@ struct Session {
                     if(std::memcmp(previous_image.data()+offset,options->image.data()+offset,H*2))break;
                 }
                 ++cached;
+            }
+        }
+        int restore_slot=-1;
+        if(extended){
+            const auto hit=checkpoints.choose(cached,int(previous.size()));
+            cached=hit.count;
+            restore_slot=hit.slot;
+            // All rows past this point can be overwritten by this request.
+            checkpoints.cut(cached);
+            if(!retain){
+                previous.clear();
+                previous_image.clear();
             }
         }
         bool directed=ranks.front()->directed;
@@ -1025,7 +1049,8 @@ struct Session {
         });
         require(batch==16||batch==64||batch==128||batch==256||batch==512,"prefill limit");
         int suffix=p-cached;
-        while(batch>128&&suffix<batch)batch/=2;
+        if(!extended||!cached)
+            while(batch>128&&suffix<batch)batch/=2;
         int chunks=(suffix-1)/batch,last=suffix-chunks*batch;
         // Pack a short ragged tail into one causal 128-row block. Never
         // overwrite a live draft-ring slot by speculatively padding it.
@@ -1034,6 +1059,9 @@ struct Session {
         int tail=last==batch||pad?0:(last-1)/16;
         last-=16*tail;
         int early=(!resident&&!serial&&!getenv("GLIMMER_AUDIT")&&!env("GLIMMER_NO_DRAFT_SKIP",0))?std::max(0,(p-d::W)/batch):0;
+        const bool prune=extended&&resident&&drafts&&!serial&&!env("GLIMMER_NO_DRAFT_SKIP",0);
+        if(prune)early=std::max(0,(suffix-d::W)/batch);
+        int draft_skipped=0;
         auto input=test.ids;
         if(pad)input.resize(input.size()+pad,200018);
         if(directed)input.resize(input.size()+16,200018);
@@ -1041,7 +1069,7 @@ struct Session {
         double origin=now();
         each([&](Rank& r){
             r.collect_logits=sampling||audit;
-            r.reset(input,test.tokens,test.precision,test.wire,cached);
+            r.reset(input,test.tokens,test.precision,test.wire,cached,restore_slot);
             r.image_mem.reset();
             r.image=nullptr;
             if(resident&&options->image_rows){
@@ -1055,7 +1083,11 @@ struct Session {
         int limit=ranks[0]->cfg.bucket;
         auto bucket=[&](int need){
             if(!graph||directed||!env("GLIMMER_BUCKETS",1))return limit;
-            return std::min(limit,need<=512?512:need<=1024?1024:need<=2048?2048:limit);
+            // Keep the existing 16K-response graph sizes until we actually outgrow them.
+            // Avoid scheduling a full-window grid for every short completion.
+            int reach=std::min(limit,p+16384+16);
+            while(reach<need && reach<limit) reach=std::min(limit,reach*2);
+            return std::min(limit,need<=512?512:need<=1024?1024:need<=2048?2048:reach);
         };
         int live=bucket(p+16);
         auto capture_decode=[&](Rank& r){
@@ -1118,6 +1150,14 @@ struct Session {
             each([&](Rank& r){r.transfer(saved,end,false);});
             saved=end;
         };
+        auto checkpoint=[&](int slot,int end){
+            sync();
+            each([&](Rank& r){r.transfer(std::max(0,end-d::W),end,false,slot);});
+            checkpoints.note(slot,end);
+        };
+        // Preserve the live prefix before a short follow-up overwrites it.
+        if(extended&&retain&&restore_slot==glimmer::PrefixIndex::direct&&p-cached<batch+128)
+            checkpoint(0,cached);
         for(int i=0;i<chunks+tail;i++){
             int need=cached+std::min(i+1,chunks)*batch+std::max(0,i+1-chunks)*16;
             if(grow&&need>reach){
@@ -1125,10 +1165,16 @@ struct Session {
                 sync();
                 each([&](Rank& r){capture_prompt(r,i);});
             }
-            each([&](Rank& r){CU((i<early?r.early:i<chunks?r.pre:r.tail)->replay(r.stream));});
+            const bool skip=i<early&&(!prune||checkpoints.skip_draft(need,p,batch,d::W,retain));
+            if(skip)draft_skipped+=batch;
+            each([&](Rank& r){CU((skip?r.early:i<chunks?r.pre:r.tail)->replay(r.stream));});
             capture_taps();
             int end=cached+std::min(i+1,chunks)*batch+std::max(0,i+1-chunks)*16;
-            if(retain&&end-saved==d::W)snapshot(end);
+            if(retain&&!extended&&end-saved==d::W)snapshot(end);
+            if(retain&&extended){
+                const int slot=checkpoints.slot(end-(i<chunks?batch:16),end,p,batch);
+                if(slot>0||(slot==0&&i<chunks))checkpoint(slot,end);
+            }
             if(i==0||i%8==7){
                 sync();
                 if(!i)mesh.verify();
@@ -1156,7 +1202,7 @@ struct Session {
         capture_taps();
         if(mesh.nr>1)cerr<<"prefill complete\n";
         if(retain){
-            snapshot(p);
+            if(!extended)snapshot(p);
             previous=test.ids;
             previous_image=std::move(options->image);
         }
@@ -1247,6 +1293,19 @@ struct Session {
             proceed=emit(a.emitted_ids,a.count);
             ++rounds;if(!sampling&&a.stop_flag)break;
         }
+        if(extended&&retain&&drafts&&checkpoints.can_reuse_decode(ranks[0]->head.l.ggml!=0,serial)){
+            // The final proposal has committed target rows but its draft taps
+            // normally enter the local ring only in the NEXT decoding round.
+            if(rounds){
+                each([&](Rank& r){
+                    CU(d::append(r.model,r.ops,r.state,r.w.taps,r.cache,r.buf,r.stream));
+                });
+                sync();
+            }
+            // The last emitted token is the next anchor. It has no target KV.
+            previous.insert(previous.end(),ids.begin(),ids.end()-1);
+            checkpoints.live=true;
+        }
         double end=now();
         each([&](Rank& r){r.validate(p+ids.size()-1);});mesh.verify();
         if(directed){
@@ -1259,7 +1318,7 @@ struct Session {
         double sec=end-started;
         cout<<"{\"tp\":\""<<test.topology<<"\",\"mode\":\""<<test.mode<<"\",\"precision\":\""<<test.precision
             <<"\",\"wire\":\""<<test.wire<<"\",\"prompt\":\""<<std::filesystem::path(test.path).filename().string()
-            <<"\",\"n\":"<<p<<",\"cached_tokens\":"<<cached<<",\"draft_tp\":"<<ranks[0]->dp<<",\"prefill\":"<<batch<<",\"pp_s\":"<<(started-begin)<<",\"setup_s\":"<<(begin-origin)<<",\"wall_s\":"<<(end-origin)<<",\"seconds\":"<<sec
+            <<"\",\"n\":"<<p<<",\"cached_tokens\":"<<cached<<",\"draft_skipped\":"<<draft_skipped<<",\"prefix_bytes\":"<<ranks[0]->history_bytes<<",\"draft_tp\":"<<ranks[0]->dp<<",\"prefill\":"<<batch<<",\"pp_s\":"<<(started-begin)<<",\"setup_s\":"<<(begin-origin)<<",\"wall_s\":"<<(end-origin)<<",\"seconds\":"<<sec
             <<",\"tok_s\":"<<(sec>0?(ids.size()-1)/sec:0)<<",\"rounds\":"<<rounds<<",\"tau\":"<<double(ids.size()-1)/std::max(rounds,1)
             <<",\"ms\":"<<sec*1000/std::max(rounds,1)<<",\"ids\":[";
         for(size_t i=0;i<ids.size();++i)cout<<(i?",":"")<<ids[i];
@@ -1368,14 +1427,18 @@ int main(int argc,char** argv){
             require(devices==1||devices==2||devices==4,"invalid device count");
             require(capacity>=32&&capacity<=max_text_capacity,"capacity must be in [32,1048576]");
             if(capacity>standard_capacity){
-                require(packed_one&&!no_draft&&!budget&&setting("GLIMMER_KV","q4")=="q4",
-                        "above 262144 use one GPU, packed INT4, DFlash-2 and q4 KV without --vram-budget");
+                const bool packed=packed_one&&setting("GLIMMER_KV","q4")=="q4";
+                const bool gguf=devices==1&&capacity<=524288&&!gguf_path.empty()&&!draft_path.empty()
+                                &&setting("GLIMMER_KV","int8")=="int8";
+                require((packed||gguf)&&!no_draft&&!budget,
+                        "above 262144 use one GPU, DFlash-2 and packed INT4 + q4 KV or GGUF + INT8 KV (up to 524288), no budget");
+                if(gguf)cerr<<"experimental GGUF context: "<<capacity<<", DFlash-2, INT8 KV\n";
                 // A single query row uses all splits at once. Bound it to
                 // 1024 records per head, even at the last position.
                 setenv("GLIMMER_CHUNK","1024",0);
                 require(env("GLIMMER_CHUNK",0)==1024,"above 262144 set GLIMMER_CHUNK=1024");
                 setenv("GLIMMER_PREFILL","256",0);
-                cerr<<"extended context: prefix snapshots disabled, prompt reuse off\n";
+                cerr<<"extended context: live prefix reuse and bounded 32K checkpoints\n";
             }
             require(!getenv("GLIMMER_TEACHER")&&!getenv("GLIMMER_AUDIT")&&!getenv("GLIMMER_PP_SAVE")
                     &&!env("GLIMMER_REPLAY_ACCEPTANCE",0),"disable diagnostics for stdio");
