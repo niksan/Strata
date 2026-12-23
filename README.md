@@ -16,6 +16,30 @@ The experimental `512k` and `1m` presets reuse the previous request in the same 
 
 ## Quick start
 
+<details>
+<summary><strong>Windows via WSL 2 and Ubuntu</strong> · experimental</summary>
+
+There is no native Windows build of this Muse runner. We measured 512K and 1M on Linux. We haven’t tested the fork on WSL.
+
+1. Update the NVIDIA driver in Windows. In [PowerShell as Administrator](https://learn.microsoft.com/en-us/windows/wsl/install), run `wsl --install -d Ubuntu-24.04`. After rebooting, run `wsl -l -v` and check that Ubuntu uses WSL **2**.
+2. Open Ubuntu. If `nvidia-smi` lists your GPU, install the [CUDA Toolkit for WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html). Keep the GPU driver on the Windows side only.
+
+```bash
+cd ~
+nvidia-smi
+sudo apt update
+sudo apt install -y git wget build-essential cmake libssl-dev python3-venv
+wget https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt update && sudo apt install -y cuda-toolkit-13-3
+export PATH="/usr/local/cuda-13.3/bin:$PATH"
+nvcc --version
+```
+
+In the same Ubuntu shell, follow the commands below starting with `git clone`. Start with `64k`. From Windows, [check the server](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-linux-networking-apps-from-windows-localhost) at `http://localhost:18000/health`. WSL limits the amount of pinned system memory available to applications.
+
+</details>
+
 Tested on Linux x86‑64 with one 24 GB RTX 3090 and 32 GB of system RAM. You need a compatible NVIDIA driver, CUDA Toolkit 13 with `nvcc` on PATH, CMake 3.20+, a C++20 compiler with OpenMP, OpenSSL development headers and Python 3.10+ with `venv`. On Ubuntu the host build packages are `build-essential`, `cmake`, `libssl-dev` and `python3-venv`.
 
 ```bash

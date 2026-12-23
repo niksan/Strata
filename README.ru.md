@@ -16,6 +16,30 @@
 
 ## Быстрый запуск
 
+<details>
+<summary><strong>Windows через WSL 2 и Ubuntu</strong> · экспериментально</summary>
+
+Нативной сборки Muse для Windows пока нет. Замеры 512К и 1М проводились в Linux. Под WSL этот форк пока не проверяли.
+
+1. Обновите драйвер NVIDIA в Windows. В [PowerShell от имени администратора](https://learn.microsoft.com/ru-ru/windows/wsl/install) выполните `wsl --install -d Ubuntu-24.04`. После перезагрузки проверьте через `wsl -l -v`, что у Ubuntu версия WSL **2**.
+2. Откройте Ubuntu. Если `nvidia-smi` видит видеокарту, установите [CUDA Toolkit для WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html). Устанавливать второй драйвер внутри Ubuntu не нужно.
+
+```bash
+cd ~
+nvidia-smi
+sudo apt update
+sudo apt install -y git wget build-essential cmake libssl-dev python3-venv
+wget https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt update && sudo apt install -y cuda-toolkit-13-3
+export PATH="/usr/local/cuda-13.3/bin:$PATH"
+nvcc --version
+```
+
+В том же окне Ubuntu выполните команды ниже, начиная с `git clone`. Начните с `64k`. Из Windows [проверьте сервер](https://learn.microsoft.com/ru-ru/windows/wsl/networking) по адресу `http://localhost:18000/health`. В WSL есть ограничения на объём закреплённой оперативной памяти.
+
+</details>
+
 Проверено на Linux x86‑64 с RTX 3090 24 ГБ и 32 ГБ RAM. Нужны драйвер NVIDIA, CUDA Toolkit 13 с `nvcc` в PATH, CMake 3.20+, компилятор C++20 с OpenMP, заголовки OpenSSL и Python 3.10+ с `venv`. На Ubuntu для сборки используются `build-essential`, `cmake`, `libssl-dev` и `python3-venv`.
 
 ```bash
