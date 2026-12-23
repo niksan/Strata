@@ -329,9 +329,9 @@ def main():
     parser.add_argument("--model-dir", required=True, type=Path)
     parser.add_argument("--gguf", type=Path, help="Target GGUF; the tokenizer still comes from --model-dir")
     parser.add_argument("--draft-gguf", type=Path, help="DFlash-2 Q4_K instead of packed-int4-assistant")
-    parser.add_argument("--temperature", type=float, help="Chat or API default, 0 (greedy) to 2")
-    parser.add_argument("--top-k", type=int, help="Candidate limit, 0 uses the full vocabulary")
-    parser.add_argument("--top-p", type=float, help="Nucleus probability, default 1")
+    parser.add_argument("--temperature", type=float, help="Chat or API default 1.0, range 0 (greedy) to 2")
+    parser.add_argument("--top-k", type=int, help="Candidate limit, default 64, 0 uses the full vocabulary")
+    parser.add_argument("--top-p", type=float, help="Nucleus probability, default 0.95")
     parser.add_argument("--min-p", type=float, help="Minimum probability relative to the peak, default 0")
     parser.add_argument("--seed", type=int, help="Seed each request for repeatable sampling")
     parser.add_argument("--serial-sampling", action="store_true",

@@ -17,8 +17,9 @@ usage() {
 
 Set MODEL_DIR to reuse an existing model directory. Use --host-embed for
 packed input embeddings in RAM. With serve or chat, --max-tokens 0 uses the
-remaining window. DFlash-2 stays active on one GPU with --temperature 1
---top-k 64 --top-p 0.95. Use --serial-sampling for a baseline.
+remaining window. Chat and API defaults are --temperature 1.0 --top-k 64
+--top-p 0.95. DFlash-2 stays active on one GPU. Use --temperature 0 for
+greedy decoding or --serial-sampling for a sampling baseline.
 The check command fills the whole window
 unless you pass --input-tokens N. A full 1m check can take over an hour.
 On a fresh 512k or 1m server, add --check-reuse to check five keys in one

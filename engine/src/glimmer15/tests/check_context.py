@@ -64,9 +64,12 @@ def main():
     parser.add_argument("--input-tokens", type=int)
     parser.add_argument("--max-tokens", type=int, default=16384)
     parser.add_argument("--reasoning-effort", choices=EFFORTS, default="xhigh")
+    parser.add_argument("--temperature", type=float, default=1.0, help="Set 0 to reproduce greedy tests")
     parser.add_argument("--check-reuse", action="store_true",
                         help="Use a fresh extended server. Ask five questions and check prefix hits.")
     args = parser.parse_args()
+    if not 0 <= args.temperature <= 2:
+        parser.error("--temperature must be between 0 and 2")
     limit = args.capacity - args.max_tokens - 16
     length = limit if args.input_tokens is None else args.input_tokens
     if not 1 <= args.max_tokens <= 16384 or not 512 <= length <= limit:
@@ -84,6 +87,8 @@ def main():
     probes = questions(fmt, length, args.max_tokens, args.reasoning_effort, args.check_reuse)
     passed = True
     for index, (depth, data, n, key) in enumerate(probes):
+        data.update(temperature=args.temperature, top_k=64 if args.temperature else 1,
+                    top_p=0.95 if args.temperature else 1, seed=42)
         print(f"Sending {n} input tokens, reserving {data['max_tokens']} + 16", file=sys.stderr)
         request = Request(url + "/v1/chat/completions", json.dumps(data).encode(),
                           {"Content-Type": "application/json"})
@@ -103,6 +108,7 @@ def main():
         choice = result["choices"][0]
         answer = (choice["message"]["content"] or "").strip()
         record = dict(capacity=args.capacity, input_tokens=n, budget=data["max_tokens"],
+                      temperature=data["temperature"], top_k=data["top_k"], top_p=data["top_p"], seed=data["seed"],
                       output_tokens=usage["completion_tokens"], expected=key, answer=answer,
                       exact=answer == key, finish=choice["finish_reason"], http_s=round(wall, 3),
                       prefill_tok_s=round(timing["prefill_tok_s"], 2), timings=timing)

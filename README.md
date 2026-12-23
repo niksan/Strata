@@ -59,20 +59,38 @@ Use `http://127.0.0.1:18000/v1` as the OpenAI-compatible base URL and `muse-glim
 curl -sS http://127.0.0.1:18000/health
 curl -sS http://127.0.0.1:18000/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"muse-glimmer","messages":[{"role":"user","content":"What is 37 times 19?"}],"temperature":0}'
+  -d '{"model":"muse-glimmer","messages":[{"role":"user","content":"What is 37 times 19?"}]}'
 ```
 
 ### DFlash‑2 with sampling
 
-On one GPU the draft stays active at **any temperature from 0 to 2**. The default is still greedy (`0`). To use the sampling settings from Muse’s `generation_config.json`, add these flags to the `chat` or `serve` command for your chosen weights.
+On one GPU the draft stays active at **any temperature from 0 to 2**. Chat and API requests use [Meta’s recommended Muse Glimmer 1.5 settings](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) by default — **`temperature=1.0`, `top_p=0.95`, `top_k=64`**. For greedy decoding, pass `--temperature 0` at startup or send `"temperature": 0` in the request.
+
+The [alesha-pro revision this fork builds on](https://github.com/alesha-pro/Strata/blob/bf172658fe448c9697a03ee63ec41270eeee2924/engine/src/glimmer15/runner/glimmer_runner.cu#L1384) switches Muse to single-token decoding at every positive temperature. Here DFlash‑2 continues to propose tokens, and Muse samples the final output.
+
+This example uses the default sampling settings with high reasoning effort.
 
 ```bash
-./muse.sh serve 512k --reasoning-effort high --max-tokens 0 --temperature 1 --top-k 64 --top-p 0.95
+./muse.sh serve 512k --reasoning-effort high --max-tokens 0
 ```
 
 API requests override individual settings. With a positive temperature, look for `timings.sample_dflash: true` and `timings.mode: "graph"`. The average tokens per round appear in `timings.tau`. Use `--serial-sampling` to compare against single-token sampling. With multiple GPUs or `--no-draft`, positive temperatures use serial sampling automatically.
 
 The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
+
+<details>
+<summary>Single-GPU sampling measurements at temperature 1.0</summary>
+
+One RTX 3090, IQ3_S, Q4_K draft, INT8 KV, 512K window, high reasoning, `top_p=0.95`, `top_k=64`, seed 42. Each number is the median decode rate of three uncached requests after warmup. The baseline uses this same runner with `--serial-sampling`. All output token IDs matched across the six runs per prompt.
+
+| Prompt | Output tokens | Serial, tok/s | DFlash‑2, tok/s | Speedup |
+|---|---:|---:|---:|---:|
+| Count from 1 to 50 | 604 | 51.7 | 291.7 | 5.65× |
+| Python function | 826 | 51.6 | 141.6 | 2.74× |
+
+These are two short checks. Speed depends on how often the draft matches the target. [Reproduce the comparison](engine/src/glimmer15/runner/README.md#how-single-gpu-sampling-works).
+
+</details>
 
 ## Memory use
 

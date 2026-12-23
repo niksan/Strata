@@ -94,7 +94,7 @@ is a transport check with a beginning-of-text token. Use the Python
 frontend for chat formatting.
 
 ```json
-{"ids":[200000],"max_tokens":16}
+{"ids":[200000],"max_tokens":16,"seed":42}
 ```
 
 Every response is a JSON line. A successful line includes the generated
@@ -233,7 +233,8 @@ match used. `setup_s` includes restoration, `pp_s` includes new snapshots.
 
 The following JSON fields are optional.
 
-- `temperature` defaults to 0 (greedy DFlash-2). Positive values up to 2
+- Requests default to `temperature=1.0`, `top_p=0.95`, `top_k=64` and
+  `min_p=0`. Set `temperature=0` for greedy DFlash-2. Positive values up to 2
   keep the draft active on a single GPU. The response includes
   `"sample_dflash":true` for this path. Multiple GPUs, `--no-draft` and
   `--serial-sampling` select the host sampler at positive temperatures.

@@ -40,6 +40,8 @@ def request(url, messages, stream=False, **kwargs):
     payload = dict(model="muse-glimmer", messages=messages, stream=stream,
                    temperature=0, max_tokens=1024)
     payload.update(kwargs)
+    if payload["temperature"] is None:
+        del payload["temperature"]
     if stream:
         payload["stream_options"] = dict(include_usage=True)
     req = Request(url + "/v1/chat/completions", json.dumps(payload).encode(),
@@ -205,6 +207,10 @@ class Live(unittest.TestCase):
         self.assertEqual(stats["mode"], "graph")
         self.assertTrue(stats["sample_dflash"])
         self.assertGreater(stats["tau"], 1)
+        default, reason, stats = self.call(prompt, temperature=None, **opts)
+        expected, why, _ = self.call(prompt, temperature=1, top_k=64, top_p=0.95, **opts)
+        self.assertTrue(stats["sample_dflash"])
+        self.assertEqual((default, reason), (expected, why))
         for temp, k, p in ((0.6, 64, 0.95), (1, 0, 1), (1, 257, 0.9)):
             with self.subTest(temperature=temp, top_k=k, top_p=p):
                 params = dict(opts, temperature=temp, top_k=k, top_p=p)

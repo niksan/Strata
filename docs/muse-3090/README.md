@@ -27,8 +27,8 @@ A separate 73,728-token replay checked exact continuation, question replacement 
 To reproduce, follow the [IQ3_S setup](../../README.md) with the `1m` preset. With a fresh server, run these checks in a second terminal.
 
 ```bash
-./muse.sh check 1m --reasoning-effort high --input-tokens 4096
-./muse.sh check 1m --reasoning-effort high --check-reuse
+./muse.sh check 1m --reasoning-effort high --input-tokens 4096 --temperature 0
+./muse.sh check 1m --reasoning-effort high --check-reuse --temperature 0
 ```
 
 **Settings for this run** · IQ3_S GGUF · DFlash-2 Q4_K · INT8 KV · high · temperature 0 · top_k 1 · prefill 256 · CUDA Graph · control vector off.
@@ -91,8 +91,8 @@ export MODEL_DIR="${MODEL_DIR:-$PWD/models/glimmer}"
 Open another terminal in the same directory. Set the same `MODEL_DIR` if you keep weights elsewhere.
 
 ```bash
-./muse.sh check 1m --port 18457 --input-tokens 4096
-./muse.sh check 1m --port 18457
+./muse.sh check 1m --port 18457 --input-tokens 4096 --temperature 0
+./muse.sh check 1m --port 18457 --temperature 0
 ```
 
 Each request generates a fresh key. To record device memory, run `nvidia-smi --query-gpu=timestamp,memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,nounits -l 2` in a separate terminal and stop it after the response.

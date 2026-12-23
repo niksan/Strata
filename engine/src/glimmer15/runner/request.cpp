@@ -15,6 +15,7 @@ bool parse_request(const std::string& line,int capacity,int vocab,
     if(options){
         *options=Options{};
         auto& o=*options;
+        o.top_k=std::min(o.top_k,vocab);
         for(auto& [key,v]:j.items()){
             if(key=="ids" || key=="max_tokens")continue;
             if(key=="stream" && v.is_boolean())o.stream=v;

@@ -27,8 +27,8 @@
 Для повтора используйте [инструкцию по запуску IQ3_S](../../README.ru.md) с профилем `1m`. На свежем сервере запустите следующие команды в другом терминале.
 
 ```bash
-./muse.sh check 1m --reasoning-effort high --input-tokens 4096
-./muse.sh check 1m --reasoning-effort high --check-reuse
+./muse.sh check 1m --reasoning-effort high --input-tokens 4096 --temperature 0
+./muse.sh check 1m --reasoning-effort high --check-reuse --temperature 0
 ```
 
 **Параметры этого запуска** · IQ3_S GGUF · DFlash-2 Q4_K · INT8 KV · high · temperature 0 · top_k 1 · prefill 256 · CUDA Graph · вектор отключён.
@@ -91,8 +91,8 @@ export MODEL_DIR="${MODEL_DIR:-$PWD/models/glimmer}"
 Во втором терминале перейдите в тот же каталог и укажите тот же `MODEL_DIR`, если используете внешние веса.
 
 ```bash
-./muse.sh check 1m --port 18457 --input-tokens 4096
-./muse.sh check 1m --port 18457
+./muse.sh check 1m --port 18457 --input-tokens 4096 --temperature 0
+./muse.sh check 1m --port 18457 --temperature 0
 ```
 
 Проверка генерирует случайный ключ при каждом запуске. Для самостоятельного замера памяти в отдельном терминале можно запустить `nvidia-smi --query-gpu=timestamp,memory.used,memory.free,temperature.gpu,utilization.gpu --format=csv,nounits -l 2` и остановить его после ответа.

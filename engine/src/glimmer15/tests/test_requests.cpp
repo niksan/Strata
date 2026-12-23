@@ -20,6 +20,13 @@ int main() try {
         throw std::runtime_error("state after invalid input");
 
     glimmer::Options options;
+    if(!glimmer::parse_request(R"({"ids":[1],"max_tokens":3,"temperature":0,"top_k":0,"top_p":1})",
+                              32,202048,ids,tokens,&options) ||
+       options.temperature!=0 || options.top_k!=0 || options.top_p!=1)
+        throw std::runtime_error("explicit greedy settings");
+    if(!glimmer::parse_request(R"({"ids":[1],"max_tokens":3})",32,202048,ids,tokens,&options) ||
+       options.temperature!=1 || options.top_k!=64 || options.top_p!=0.95 || options.min_p!=0)
+        throw std::runtime_error("Muse generation defaults");
     if (!glimmer::parse_request(R"({"ids":[42],"max_tokens":524271})",524288,202048,ids,tokens,&options) ||
         tokens != 524271 ||
         glimmer::parse_request(R"({"ids":[42],"max_tokens":524272})",524288,202048,ids,tokens,&options) ||
@@ -54,7 +61,7 @@ int main() try {
        || !options.feedback || options.reuse || options.sample({1,2,5,4})!=2)
         throw std::runtime_error("stream or top-k");
     for(auto s:{R"("temperature":1,"min_p":0.9)",R"("temperature":1,"top_p":0.1)"}) {
-        if(!opts(s)||options.top_k||options.stream||!options.reuse)
+        if(!opts(s)||options.top_k!=4||options.stream||!options.reuse)
             throw std::runtime_error("options reset");
         for(int i=0;i<32;i++)
             if(options.sample({1,2,5,4})!=2)throw std::runtime_error("sample filter");
