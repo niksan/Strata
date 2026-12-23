@@ -80,7 +80,7 @@ Keep it on loopback. It has no authentication, TLS or batching.
 - Set `stream: true` for server-sent events. Set `stream_options.include_usage: true` to receive usage and timings before `[DONE]`.
 - The native self channel becomes `reasoning_content`. Visible text goes to `content`. Effort levels are `low` (default), `medium`, `high` and `xhigh`. Use `enable_thinking` at the top level or inside `chat_template_kwargs`. Omit it for the model's normal recipient choice. True starts a self message. False starts the answer directly, or primes a tool recipient or an empty plan when tools are available. Any further self messages stay hidden in this mode. The template has no native zero-effort setting.
 - Pass OpenAI function `tools` with `tool_choice` set to `auto`, `none`, `required` or a named function. Parallel calls arrive in one assistant turn. The server emits each complete, parsed call as an indexed streaming delta. The client validates the arguments, executes the functions and sends back the assistant message followed by a `tool` message for each `tool_call_id`. Arguments in responses are JSON strings. Tool choice uses instructions, schema selection and output checks. There is no constrained decoding or full JSON Schema validator. Invalid calls can return an error. A token limit reached mid-call can leave no callable result.
-- `temperature=0` (default) retains greedy DFlash-2. Positive temperatures up to 2 use slower serial target decoding and host sampling. Optional filters are `top_k` (0 disables), `min_p` (0 disables), then `top_p` (default 1). Use an integer `seed` for repeat runs. `stop` accepts a string or up to four strings and applies to visible text. Usage counts all generated tokens, including the final speculative round.
+- `temperature=0` (default) retains greedy DFlash-2. On one GPU, positive temperatures up to 2 also use DFlash-2. The target samples each verified position and emits through the first mismatch. Multiple GPUs, `--no-draft` and `--serial-sampling` select serial sampling at positive temperatures. Optional filters are `top_k` (0 disables), `min_p` (0 disables), then `top_p` (default 1). Use an integer `seed` for repeat runs. Both `chat` and `serve` accept `--temperature`, `--top-k`, `--top-p`, `--min-p` and `--seed` as defaults. Request fields take precedence. `stop` accepts a string or up to four strings and applies to visible text. Usage counts all generated tokens, including the final speculative round.
 - At capacities up to 262144, the resident runner reuses the common token prefix of the last prompt, including tool history. Check `usage.prompt_tokens_details.cached_tokens`, `timings.prefill_ms`, `timings.prefill_tok_s` (new input tokens per second) and `timings.setup_s` (includes restore and graph setup). Pass `prefix_cache: false` to force a cold prefill. Use separate processes for clients that should not share prefix timing information.
 - `--max-context` (alias `--capacity`) defaults to 12288 and accepts up to 262144 on standard configurations. On a single GPU this fork supports up to 1048576 slots in resident mode with DFlash-2. Use packed INT4 with q4 KV or a GGUF model and draft with INT8 KV. Above 262144, the engine reuses prompt checkpoints every 32768 positions and near the end. See [extended context](engine/src/glimmer15/runner/README.md#extended-text-context-on-one-gpu) for the two reuse modes. Use `--host-embed` with packed INT4 to move input embeddings to RAM. Reserve 16 slots beyond the prompt and output budget. The launcher defaults to 16384 tokens including reasoning. Pass `--max-tokens 0` to use the available window. If generation ends during reasoning, `finish_reason` is `length` and visible content can be empty. Larger capacities need more VRAM and host RAM. See the [memory notes](engine/src/glimmer15/runner/README.md#resident-mode).
 
@@ -174,10 +174,17 @@ python tests/test_frontend.py "$MODEL"
 CUDA_VISIBLE_DEVICES=0 build/test_block_c_target --synthetic
 ```
 
-With the local server running on port 18000, run the live suite from the same source directory.
+To compare the CUDA sampler with the CPU reference on one GPU, run the following commands. No weights are required.
 
 ```sh
-python tests/test_serve_e2e.py --url http://127.0.0.1:18000
+cmake --build build --target sampling_parity
+CUDA_VISIBLE_DEVICES=0 build/test_sampling
+```
+
+With a single-GPU DFlash-2 server running on port 18000, run the live suite from the same source directory. Omit `--expect-sample-dflash` when testing a serial sampler.
+
+```sh
+python tests/test_serve_e2e.py --url http://127.0.0.1:18000 --expect-sample-dflash
 ```
 
 Use a dedicated instance. The suite exercises real calls, streaming, reasoning, cache rollback, sampling, stop sequences and the P2 recurrence. It prints decode rates and accepts an optional minimum P2 rate via `--min-decode`.

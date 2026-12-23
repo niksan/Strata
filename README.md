@@ -62,7 +62,17 @@ curl -sS http://127.0.0.1:18000/v1/chat/completions \
   -d '{"model":"muse-glimmer","messages":[{"role":"user","content":"What is 37 times 19?"}],"temperature":0}'
 ```
 
-Set `temperature` to **0** for greedy DFlash‑2 decoding. Positive temperatures use serial sampling. The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
+### DFlash‑2 with sampling
+
+On one GPU the draft stays active at **any temperature from 0 to 2**. The default is still greedy (`0`). To use the sampling settings from Muse’s `generation_config.json`, add these flags to the `chat` or `serve` command for your chosen weights.
+
+```bash
+./muse.sh serve 512k --reasoning-effort high --max-tokens 0 --temperature 1 --top-k 64 --top-p 0.95
+```
+
+API requests override individual settings. With a positive temperature, look for `timings.sample_dflash: true` and `timings.mode: "graph"`. The average tokens per round appear in `timings.tau`. Use `--serial-sampling` to compare against single-token sampling. With multiple GPUs or `--no-draft`, positive temperatures use serial sampling automatically.
+
+The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
 
 ## Memory use
 

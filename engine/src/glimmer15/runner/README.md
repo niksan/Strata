@@ -33,6 +33,7 @@ Each rank has its own copy. Pass `--gpu-embed` to store them on the GPU.
 | `--kv-type q4`, `int8`, `auto` | Global KV cache. With GGUF weights `int8` (the default) takes 6968 bytes per token on one GPU, and `q4` stores the values in 4 bits, 5512 bytes. Packed INT4 defaults to its own `q4` format, 4160 bytes. |
 | `--vram-budget 12G` | Pick the KV type and prefill width that fit in 96% of the budget on each GPU, or fail before loading. |
 | `--no-draft` | Run the target alone in server mode. |
+| `--serial-sampling` | Use single-token sampling when temperature is positive. Greedy requests still use the draft. |
 
 One RTX 3090 processed 260656 input tokens with IQ3_XXS and no draft in
 11760 MiB of process memory (`--vram-budget 12G`), and with the draft in
@@ -186,6 +187,36 @@ GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 ../.venv/bin/python ../tests/check_reuse.
   --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" --length 73728 --edit
 ```
 
+Pass `--temperature 1` to either reuse test to check sampled DFlash-2
+with `top_k=64`, `top_p=0.95` and a fixed seed.
+
+### How single-GPU sampling works
+
+The host samples the first token after prefill. Each CUDA Graph round
+scores the draft path with the target and samples independently at all
+16 positions. A matching token keeps the next prefix valid. At the first
+mismatch the runner emits the target draw and discards all later rows.
+When all 15 proposals match, the final row supplies a bonus token.
+The draft decides how many rows can be reused. Each emitted token comes
+from the filtered target distribution.
+
+Random draws are indexed by output position, so discarded rows never
+advance the sequence. A two-page buffer spans graph replays and wraps
+every 8,192 positions. GPU sampling storage is allocated on the first
+positive-temperature request. The VRAM planner allows 80 MiB for it.
+
+To compare throughput and token IDs, stop the server and run this check
+from the engine directory (`engine/src/glimmer15`). It loads the weights
+twice, warms up each mode, then measures three uncached runs per prompt.
+It uses high reasoning, temperature 1, top‑k 64, top‑p 0.95 and seed 42.
+
+```bash
+GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 .venv/bin/python tests/check_sampling.py \
+  --runner build/glimmer_runner --model-dir "$MODEL_DIR" \
+  --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
+  --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
+```
+
 ### Prefix reuse up to 262144 slots
 
 Supply the full history for each request. The runner compares token IDs
@@ -202,11 +233,15 @@ match used. `setup_s` includes restoration, `pp_s` includes new snapshots.
 
 The following JSON fields are optional.
 
-- `temperature` defaults to 0 (greedy DFlash-2). Positive values through
-  2 switch to serial target decoding. The host samples from the complete
-  soft-capped vocabulary across ranks. Filters are `top_k` (0 to vocabulary
-  size), `min_p` (0 to 1), `top_p` (greater than 0 through 1), in that order.
-  `seed` sets a per-request integer RNG seed.
+- `temperature` defaults to 0 (greedy DFlash-2). Positive values up to 2
+  keep the draft active on a single GPU. The response includes
+  `"sample_dflash":true` for this path. Multiple GPUs, `--no-draft` and
+  `--serial-sampling` select the host sampler at positive temperatures.
+- Filters are `top_k` (0 to vocabulary size), `min_p` (0 to 1), `top_p`
+  (greater than 0 through 1), in that order. `seed` sets the per-request RNG.
+  For a fixed `top_k` smaller than the vocabulary and `top_p=1`, the CPU
+  and GPU may enumerate the same candidates in different orders, giving
+  different sequences with the same seed.
 - `stream:true` sends a `{"delta":[...]}` line after the first token and
   each decode round, followed by the normal final record with all IDs.
   With `feedback:true` the runner waits for a line containing `next` or

@@ -140,10 +140,19 @@ if(GLIMMER_CUDA)
       add_test(NAME attention_int8 COMMAND ${CMAKE_CURRENT_BINARY_DIR}/test_attention)
     endif()
   endif()
+  add_custom_command(OUTPUT sampling.o
+    COMMAND ${NVCC} ${flags} -O3 -c ${CMAKE_CURRENT_SOURCE_DIR}/runner/sampling.cu -o sampling.o
+    DEPENDS runner/sampling.cu runner/sampling.cuh glimmer/draft/dflash_engine.hpp)
+  add_custom_command(OUTPUT test_sampling
+    COMMAND ${NVCC} ${flags} -O3 -L${bin}/../lib ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sampling.cu
+      sampling.o $<TARGET_FILE:glimmer_host> -o test_sampling
+    DEPENDS tests/test_sampling.cu runner/request.hpp runner/sampling.cuh sampling.o glimmer_host)
+  add_custom_target(sampling_parity DEPENDS test_sampling)
+  list(APPEND inference_objects sampling.o)
   add_custom_command(OUTPUT glimmer_runner
     COMMAND ${NVCC} ${flags} ${gguf_flags} -O3 -Xcompiler=-fopenmp -L${bin}/../lib ${CMAKE_CURRENT_SOURCE_DIR}/runner/glimmer_runner.cu
       linear.o ${c_objects} ${inference_objects} $<TARGET_FILE:glimmer_weights> $<TARGET_FILE:glimmer_host> -lgomp -lcrypto ${lt_link} -o glimmer_runner
-    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/prefix.hpp runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
+    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/prefix.hpp runner/sampling.cuh runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
       ${de_headers} glimmer/target/target_engine.hpp linear.o ${c_objects} ${inference_objects} glimmer_weights)
   add_custom_target(runner ALL DEPENDS glimmer_runner tp_probe)
   add_dependencies(runner block_b block_c block_de)

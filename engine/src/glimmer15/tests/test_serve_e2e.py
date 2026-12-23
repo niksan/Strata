@@ -194,6 +194,27 @@ class Live(unittest.TestCase):
             msg, finish, _ = self.call(prompt, stream, stop=[first[5:15]], **opts)
             self.assertEqual((msg["content"], finish), (first[:5], "stop"))
 
+    def test_sample_dflash(self):
+        if not expect_sample_dflash:
+            self.skipTest("needs a single GPU with DFlash-2 enabled")
+        prompt = [user("List the integers 1 through 50, comma-separated. Only output the numbers and commas.")]
+        opts = dict(max_tokens=96, seed=42, prefix_cache=False, enable_thinking=False)
+        greedy, finish, _ = self.call(prompt, **opts)
+        single, reason, stats = self.call(prompt, True, temperature=1, top_k=1, **opts)
+        self.assertEqual((single.get("content"), reason), (greedy.get("content"), finish))
+        self.assertEqual(stats["mode"], "graph")
+        self.assertTrue(stats["sample_dflash"])
+        self.assertGreater(stats["tau"], 1)
+        for temp, k, p in ((0.6, 64, 0.95), (1, 0, 1), (1, 257, 0.9)):
+            with self.subTest(temperature=temp, top_k=k, top_p=p):
+                params = dict(opts, temperature=temp, top_k=k, top_p=p)
+                msg, reason, stats = self.call(prompt, **params)
+                self.assertEqual(stats["mode"], "graph")
+                self.assertTrue(stats["sample_dflash"])
+                self.assertGreater(stats["tau"], 1)
+                other, why, _ = self.call(prompt, True, **params)
+                self.assertEqual((msg.get("content"), reason), (other.get("content"), why))
+
     def test_decode(self):
         msg, finish, stats = self.call([user(P2)], max_tokens=3500, prefix_cache=False)
         self.assertEqual(finish, "stop")
@@ -204,10 +225,13 @@ class Live(unittest.TestCase):
 
 url = os.getenv("GLIMMER_TEST_URL", "http://127.0.0.1:18000")
 min_decode = 0
+expect_sample_dflash = False
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default=url)
     parser.add_argument("--min-decode", type=float, default=0)
+    parser.add_argument("--expect-sample-dflash", action="store_true")
     args, remaining = parser.parse_known_args()
+    expect_sample_dflash = args.expect_sample_dflash
     url, min_decode = args.url, args.min_decode
     unittest.main(argv=[__file__, *remaining], verbosity=2)

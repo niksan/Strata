@@ -79,6 +79,8 @@ class Runner:
             cmd.append("--host-embed")
         if getattr(args, "no_draft", False):
             cmd.append("--no-draft")
+        if getattr(args, "serial_sampling", False):
+            cmd.append("--serial-sampling")
         for flag in ("cvec", "cvec_scale", "cvec_layers", "gguf", "draft_gguf", "kv_type", "vram_budget"):
             value = getattr(args, flag, None)
             if value is not None:
@@ -149,8 +151,13 @@ class Runner:
             limit = self.args.capacity - len(ids) - 16
         if limit < 1 or len(ids) + limit + 16 > self.args.capacity:
             fail("prompt and output exceed capacity minus 16 reserved tokens")
-        params = {k: request[k] for k in ("temperature", "top_k", "top_p", "min_p", "seed")
-                  if request.get(k) is not None}
+        params = {}
+        for key in ("temperature", "top_k", "top_p", "min_p", "seed"):
+            value = request.get(key)
+            if value is None:
+                value = getattr(self.args, key, None)
+            if value is not None:
+                params[key] = value
         if "seed" in params and (type(params["seed"]) is not int or
                                  not -(2**63) <= params["seed"] < 2**64):
             fail("seed must be a 64-bit integer")
@@ -322,6 +329,13 @@ def main():
     parser.add_argument("--model-dir", required=True, type=Path)
     parser.add_argument("--gguf", type=Path, help="Target GGUF; the tokenizer still comes from --model-dir")
     parser.add_argument("--draft-gguf", type=Path, help="DFlash-2 Q4_K instead of packed-int4-assistant")
+    parser.add_argument("--temperature", type=float, help="Chat or API default, 0 (greedy) to 2")
+    parser.add_argument("--top-k", type=int, help="Candidate limit, 0 uses the full vocabulary")
+    parser.add_argument("--top-p", type=float, help="Nucleus probability, default 1")
+    parser.add_argument("--min-p", type=float, help="Minimum probability relative to the peak, default 0")
+    parser.add_argument("--seed", type=int, help="Seed each request for repeatable sampling")
+    parser.add_argument("--serial-sampling", action="store_true",
+                        help="Disable DFlash-2 for requests with positive temperature")
     parser.add_argument("--no-draft", action="store_true", help="GGUF target alone, saves about 2.2 GiB")
     parser.add_argument("--kv-type", choices=("q4", "int8", "auto"), help="Global KV cache. int8 by default for GGUF, q4 for packed INT4")
     parser.add_argument("--vram-budget", help="Fit the KV type and prefill width, for example 12G")
@@ -341,6 +355,16 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=18000)
     args = parser.parse_args()
+    if args.temperature is not None and not 0 <= args.temperature <= 2:
+        parser.error("--temperature must be between 0 and 2")
+    if args.top_k is not None and not 0 <= args.top_k <= 202048:
+        parser.error("--top-k must be between 0 and 202048")
+    if args.top_p is not None and not 0 < args.top_p <= 1:
+        parser.error("--top-p must be greater than 0 and at most 1")
+    if args.min_p is not None and not 0 <= args.min_p <= 1:
+        parser.error("--min-p must be between 0 and 1")
+    if args.seed is not None and not -(2**63) <= args.seed < 2**64:
+        parser.error("--seed must be a 64-bit integer")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     runner = Runner(args)
     try:

@@ -13,6 +13,7 @@
 #endif
 #include "control.hpp"
 #include "request.hpp"
+#include "sampling.cuh"
 #include "prefix.hpp"
 #include <iostream>
 #include <cstring>
@@ -265,6 +266,18 @@ struct Rank: t::Linear {
     int id,n,na,split=1,subgroup=8,tile=64,blocks=8;
     int head_rows=0;
     bool collect_logits=false;
+    sampling::Workspace sampler{};
+    sampling::Params sample_params{};
+    void enable_sampling(){
+        if(sampler.temp)return;
+        sampler.offsets=mem.alloc<int>(d::M+1);
+        sampler.ids=mem.alloc<int>(d::M*V);
+        sampler.order=mem.alloc<int>(d::M*V);
+        sampler.scores=mem.alloc<float>(d::M*V);
+        sampler.draws=mem.alloc<double>(2*sampling::page);
+        CU(sampling::initialize(sampler,V,stream));
+        sampler.temp=mem.alloc<char>(sampler.bytes);
+    }
     // Absolute prompt rows, layer-major inside each host page. Global
     // attention already has linear storage on the device. The two local
     // rings wrap independently and decode can overwrite both completely.
@@ -655,7 +668,7 @@ struct Rank: t::Linear {
             }
             mark("head");j.w[0]=head;j.base_id=id*head.l.n;
             if(m>=3){
-                if(teacher||save||(collect_logits&&head_rows))j.out=logits;
+                if(teacher||save||(collect_logits&&head_rows)||sample_params.temperature>0)j.out=logits;
                 j.head=l::Head::greedy;j.top=reinterpret_cast<l::Hit*>(hits);
                 run(j,st);
             }else{
@@ -848,6 +861,11 @@ struct Rank: t::Linear {
                 skip_head=true;engine->shadow(16,stream);skip_head=false;
                 teacher_ids<<<1,16,0,stream>>>(state,prompt,buf->target);
             }else CU(verify(this,state,buf->ids,buf->target,w.taps,stream));
+            // The draft proposes a deterministic path. Draw from the target
+            // at every position, then commit up to and including the first
+            // mismatch. Later rows were conditioned on the wrong prefix.
+            if(sample_params.temperature>0)
+                CU(sampling::sample(sampler,V,sample_params,state,logits,buf->target,stream));
             d::commit(state,buf->ids,buf->target,out,stream);
             CU(publish(this,state,stream));
         }
@@ -1009,7 +1027,7 @@ struct Session {
         const bool extended=ranks.front()->allocation>standard_capacity;
         const bool retain=resident&&(!extended||options->reuse);
         const bool drafts=ranks[0]->cache!=nullptr;
-        bool sampling=resident&&options->temperature>0;
+        const bool sampling=resident&&options->temperature>0;
         const char* audit=resident?getenv("GLIMMER_STDIO_LOGITS"):nullptr;
         int cached=0;
         if(retain&&options->reuse){
@@ -1041,6 +1059,7 @@ struct Session {
         if(getenv("GLIMMER_TEACHER"))return force(test);
         require(!env("GLIMMER_PROFILE",0)||!env("GLIMMER_PP_PROFILE",0),"select one profiler");
         bool serial=test.mode=="serial",graph=test.mode!="eager";
+        const bool sampled_draft=sampling&&!serial;
         int p=int(test.ids.size())-(directed?test.tokens:0),batch=ranks[0]->batch;
         if(!directed)batch=std::min(batch,test.width?test.width:env("GLIMMER_PP_LIMIT",batch));
         if(!test.pp_method.empty())each([&](Rank& r){
@@ -1068,6 +1087,12 @@ struct Session {
         cerr<<"case "<<test.topology<<" "<<test.mode<<" "<<test.precision<<" "<<test.wire<<" "<<test.path<<" p="<<p<<"\n";
         double origin=now();
         each([&](Rank& r){
+            r.sample_params={};
+            if(sampled_draft){
+                r.use();
+                r.enable_sampling();
+                r.sample_params={p,options->top_k,options->temperature,options->top_p,options->min_p};
+            }
             r.collect_logits=sampling||audit;
             r.reset(input,test.tokens,test.precision,test.wire,cached,restore_slot);
             r.image_mem.reset();
@@ -1258,7 +1283,20 @@ struct Session {
         first=select(std::min(16,last)-1,first);
         vector<int> ids{first};int rounds=0;
         bool proceed=emit(&first,1);
+        int draws_ready=0;
+        vector<double> draws;
+        if(sampled_draft)draws.resize(sampling::page);
         while(proceed&&int(ids.size())<test.tokens&&ids.back()!=200001&&ids.back()!=200008){
+            if(sampled_draft&&int(ids.size())-1+d::M>draws_ready){
+                // Even when only one token was accepted, never redraw the
+                // unused positions. A graph may read across a page boundary.
+                std::uniform_real_distribution<double> uniform;
+                for(auto& u:draws)u=uniform(options->rng);
+                auto& r=*ranks.front();
+                CU(cudaMemcpyAsync(r.sampler.draws+draws_ready%(2*sampling::page),
+                                   draws.data(),draws.size()*sizeof(double),cudaMemcpyHostToDevice,r.stream));
+                draws_ready+=sampling::page;
+            }
             int need=p+int(ids.size())-1+(serial?1:16);
             if(need>live){
                 live=bucket(need);
@@ -1288,10 +1326,10 @@ struct Session {
                 require(a.count>0&&a.count<=16&&a.count==b.count&&a.pos==b.pos&&
                        std::equal(a.emitted_ids,a.emitted_ids+a.count,b.emitted_ids),"TP result mismatch");
             }
-            if(sampling)a.emitted_ids[0]=select(0,a.emitted_ids[0]);
+            if(sampling&&serial)a.emitted_ids[0]=select(0,a.emitted_ids[0]);
             ids.insert(ids.end(),a.emitted_ids,a.emitted_ids+a.count);
             proceed=emit(a.emitted_ids,a.count);
-            ++rounds;if(!sampling&&a.stop_flag)break;
+            ++rounds;if(!(sampling&&serial)&&a.stop_flag)break;
         }
         if(extended&&retain&&drafts&&checkpoints.can_reuse_decode(ranks[0]->head.l.ggml!=0,serial)){
             // The final proposal has committed target rows but its draft taps
@@ -1316,7 +1354,9 @@ struct Session {
             return;
         }
         double sec=end-started;
-        cout<<"{\"tp\":\""<<test.topology<<"\",\"mode\":\""<<test.mode<<"\",\"precision\":\""<<test.precision
+        cout<<"{";
+        if(sampled_draft)cout<<"\"sample_dflash\":true,";
+        cout<<"\"tp\":\""<<test.topology<<"\",\"mode\":\""<<test.mode<<"\",\"precision\":\""<<test.precision
             <<"\",\"wire\":\""<<test.wire<<"\",\"prompt\":\""<<std::filesystem::path(test.path).filename().string()
             <<"\",\"n\":"<<p<<",\"cached_tokens\":"<<cached<<",\"draft_skipped\":"<<draft_skipped<<",\"prefix_bytes\":"<<ranks[0]->history_bytes<<",\"draft_tp\":"<<ranks[0]->dp<<",\"prefill\":"<<batch<<",\"pp_s\":"<<(started-begin)<<",\"setup_s\":"<<(begin-origin)<<",\"wall_s\":"<<(end-origin)<<",\"seconds\":"<<sec
             <<",\"tok_s\":"<<(sec>0?(ids.size()-1)/sec:0)<<",\"rounds\":"<<rounds<<",\"tau\":"<<double(ids.size()-1)/std::max(rounds,1)
@@ -1330,7 +1370,7 @@ struct Session {
 // Pick the best global KV and prefill width that keep the process below
 // 96% of the budget. The constant is the CUDA context, kernels and graphs as
 // nvidia-smi counts them.
-void fit_memory(const Weights& wt,const Weights& dr,int devices,int capacity,const vector<Case>& tests,double budget){
+void fit_memory(const Weights& wt,const Weights& dr,int devices,int capacity,const vector<Case>& tests,double budget,bool sampled_draft){
     for(auto& t:tests)devices=std::max(devices,t.topology=="hybrid"?4:std::stoi(t.topology));
     if(!budget){
         // --kv-type auto without a budget: what is free now on GPU 0.
@@ -1349,6 +1389,8 @@ void fit_memory(const Weights& wt,const Weights& dr,int devices,int capacity,con
         double kv=double(capacity)*(wide?6968:5512)+39.*t::ring8*536;
         double rows=double(batch)*(2.*(2*H+3*I+2*4096+2*256+5*H)+(draft?10.*H:0)+(devices>1?8.*H:0));
         double fixed=(24+48+16+14)*1048576.+(draft?48.*1048576:0);
+        // Allow for the lazy single-GPU sampler and CUB scratch storage.
+        if(sampled_draft)fixed+=80.*1048576;
         return ((weights+kv)/devices+rows+fixed)/1048576+(draft?755:685);
     };
     for(int batch:{512,256,128})for(bool wide:{true,false}){
@@ -1372,13 +1414,14 @@ int main(int argc,char** argv){
         string path=setting("GLIMMER_CVEC",""),scale=setting("GLIMMER_CVEC_SCALE","1.0");
         string layers=setting("GLIMMER_CVEC_LAYERS","1:51");
         string gguf_path,draft_path;
-        bool serve=false,no_draft=false;
+        bool serve=false,no_draft=false,serial_sampling=false;
         double budget=0; // MiB for the whole process on each GPU
         int devices=1,capacity=12288;
         int pos=1;
         for(int i=1;i<argc;i++){
             string key=argv[i];
             if(key=="--serve-stdio")serve=true;
+            else if(key=="--serial-sampling")serial_sampling=true;
             else if(key=="--host-embed")host_embed=true;
 #ifdef GLIMMER_GGUF
             else if(key=="--gguf"||key=="--draft-gguf"){
@@ -1414,7 +1457,7 @@ int main(int argc,char** argv){
         control.load(path,scale,layers);
         if(serve?argc!=2:(argc!=3&&argc!=8)){
             cerr<<"glimmer_runner MODEL_ROOT PLAN.txt | MODEL_ROOT 1|2|4|hybrid serial|graph|eager a8|mix|qad|a16 fp32|bf16 TOKENS IDS.json\n"
-                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed]\n"
+                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed] [--serial-sampling]\n"
                 <<"GGUF: --gguf FILE [--draft-gguf FILE | --no-draft] [--max-ctx N] [--kv-type q4|int8|auto] [--vram-budget 12G]\n"
                 <<"Options: [--cvec FILE.gguf] [--cvec-scale S] [--cvec-layers FIRST:LAST]\n";
             return 2;
@@ -1466,7 +1509,8 @@ int main(int argc,char** argv){
         cerr<<"verified weights in "<<now()-started<<" s\n";
 #ifdef GLIMMER_GGUF
         if(budget>0||(getenv("GLIMMER_KV")&&string(getenv("GLIMMER_KV"))=="auto"))
-            fit_memory(wt,dr,serve?devices:0,serve?capacity:cap,tests,budget);
+            fit_memory(wt,dr,serve?devices:0,serve?capacity:cap,tests,budget,
+                       serve&&devices==1&&!no_draft&&!serial_sampling);
 #endif
         if(serve){
             Session session(devices,false,wt,dr,capacity);
@@ -1489,7 +1533,7 @@ int main(int argc,char** argv){
                     cout<<"{\"image_bytes\":"<<bytes<<"}"<<std::endl;
                     if(!std::cin.read(reinterpret_cast<char*>(options.image.data()),bytes))break;
                 }
-                if(options.temperature>0||no_draft)request.mode="serial";
+                if(no_draft||(options.temperature>0&&(devices!=1||serial_sampling)))request.mode="serial";
                 session.run(request,&options);
             }
             return 0;

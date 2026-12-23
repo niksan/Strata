@@ -29,6 +29,7 @@ def main():
     parser.add_argument("--gguf", type=Path)
     parser.add_argument("--draft-gguf", type=Path)
     parser.add_argument("--host-embed", action="store_true")
+    parser.add_argument("--temperature", type=float, default=0, help="Positive values test sampled DFlash-2")
     parser.add_argument("--edit", action="store_true", help="Also edit an interior record and replace the document.")
     args = parser.parse_args()
     if args.edit and args.length < 70000:
@@ -53,13 +54,16 @@ def main():
             nonlocal previous
             ids = text if isinstance(text, list) else fmt.encode([dict(role="user", content=text)], "high")
             shared = common_prefix(previous, ids)
-            req = dict(ids=ids, max_tokens=args.capacity-len(ids)-16, temperature=0, top_p=1, top_k=1,
+            req = dict(ids=ids, max_tokens=args.capacity-len(ids)-16, temperature=args.temperature,
+                       top_p=0.95 if args.temperature else 1, top_k=64 if args.temperature else 1,
                        seed=42, reuse=reuse)
             start = time.monotonic()
             print(json.dumps(req), file=proc.stdin, flush=True)
             out = json.loads(proc.stdout.readline())
             wall = time.monotonic() - start
             assert "error" not in out, out.get("error")
+            if args.temperature:
+                assert out["sample_dflash"] and out["mode"] == "graph"
             cached = out["cached_tokens"]
             answer_ids = out.pop("ids")
             answer = fmt.decode(answer_ids)

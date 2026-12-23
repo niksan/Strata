@@ -56,6 +56,24 @@ class FormatTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.complete(request)
 
+    def test_sampling_defaults_and_request_overrides(self):
+        from io import StringIO
+        from types import SimpleNamespace
+        from glimmer_serve import Runner
+        runner = Runner.__new__(Runner)
+        runner.format = self.fmt
+        runner.proc = SimpleNamespace(stdin=StringIO())
+        defaults = dict(temperature=1, top_k=64, top_p=0.95, min_p=0.01, seed=42)
+        runner.args = SimpleNamespace(max_tokens=32, capacity=4096, reasoning_effort="high", **defaults)
+        def read():
+            raise EOFError
+        runner.read = read
+        for changes in ({}, dict(temperature=0, top_p=1, top_k=0, min_p=0, seed=0)):
+            with self.assertRaises(EOFError):
+                runner.complete(dict(messages=[dict(role="user", content="Hello")], **changes))
+            params = json.loads(runner.proc.stdin.getvalue().splitlines()[-1])
+            self.assertEqual({k: params[k] for k in defaults}, dict(defaults, **changes))
+
     def test_archive_reuse_questions(self):
         from check_context import questions
         probes = list(questions(self.fmt, 4096, 16384, "high", True))
