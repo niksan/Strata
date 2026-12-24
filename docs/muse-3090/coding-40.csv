@@ -1,0 +1,4 @@
+engine,global_kv,tasks,passed,input_min,input_max,input_tokens,output_tokens,decode_tokens,decode_s,prefill_s,decode_tok_s,prefill_tok_s,decode_gain_vs_official_pct,prefill_gain_vs_official_pct
+Official Strata 0.2.38,Q4_1,40,40,620,1132,32778,248625,248625,2976.2542,28.111,83.54,1166.02,0.00,0.00
+niksan/Strata without the three flags,INT8,40,40,631,1143,33218,270161,270121,1857.82014,19.284169,145.40,1722.55,74.05,47.73
+niksan/Strata with all three flags,INT8,40,40,631,1143,33218,270161,270121,1407.99224,16.675921,191.85,1991.97,129.66,70.84

@@ -1,6 +1,6 @@
 **English** · [Русский](README.ru.md)
 
-![Muse Glimmer 1.5 30B on one RTX 3090. With three experimental flags, IQ3_S and a 512K window, decode reached 191.85 tok/s, up 31.95%. All 40 tasks passed.](docs/media/muse-3090.svg)
+![Muse Glimmer 1.5 30B on one RTX 3090. With IQ3_S, a 512K window and all three flags, niksan/Strata reached 191.85 tok/s, 129.66% faster than official Strata 0.2.38. All 40 coding tasks passed.](docs/media/muse-3090.svg)
 
 # Muse Glimmer 1.5 30B on one RTX 3090
 
@@ -146,30 +146,36 @@ For a single GPU with a GGUF target, GGUF draft and INT8 KV cache, try the optio
 
 All three options are opt-in. The launcher never enables them based on the GPU name. We measured them on one RTX 3090. On other GPUs, start without these flags and try one at a time. Compare `timings.tau`, `timings.tok_s` and `timings.prefill_tok_s` with the same prompt and seed. Speed varies by request. [Token and cache checks](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails).
 
-![40 coding tasks, IQ3_S and a 512K window. With all three flags, decode rose from 145.40 to 191.85 tok/s and prefill from 1,722.55 to 1,991.97 tok/s.](docs/media/muse-coding-en.svg)
+On **40 coding tasks**, this fork with all three flags ran **129.66% faster at decode** and **70.84% faster at prefill** than **official Strata 0.2.38**. All three builds passed every task.
+
+![Decode and prefill in tok/s on one RTX 3090. Official Strata 0.2.38 reached 83.54 and 1,166.02. The fork reached 145.40 and 1,722.55 without the three flags, and 191.85 and 1,991.97 with them.](docs/media/muse-coding-en.svg)
 
 <details>
-<summary>Results table and method for the 40 coding tasks</summary>
+<summary>Results and method · gains vs. official Strata 0.2.38</summary>
 
-| Options | Decode, tok/s | Prefill, tok/s | Rounds | Passed |
+| Build | Decode, tok/s | Prefill, tok/s | Output tokens | Passed |
 |---|---:|---:|---:|---:|
-| Original settings | 145.40 | 1,722.55 | 73,432 | 40/40 |
-| `--draft-pair-scale 0.5` | 156.76 | 1,771.88 | 70,218 | 40/40 |
-| All three flags above | **191.85** | **1,991.97** | **54,875** | **40/40** |
+| Official Strata 0.2.38 | 83.54 | 1,166.02 | 248,625 | 40/40 |
+| niksan/Strata without the three flags | 145.40 (+74.05%) | 1,722.55 (+47.73%) | 270,161 | 40/40 |
+| niksan/Strata with all three flags | **191.85 (+129.66%)** | **1,991.97 (+70.84%)** | 270,161 | 40/40 |
 
-One client, high reasoning, temperature 1, top‑p 0.95, top‑k 64, seed 42, Q4_K draft and INT8 KV. Prompt reuse was off. Inputs ranged from 631 to 1,143 tokens. These rates describe short prompts and long answers within a 512K window. The two earlier runs were archived. Answer text and reasoning matched on all 40 requests, with 270,161 output tokens per run. Each solution passed the tests under 16 Python hash seeds. Rates use total tokens divided by total stage time, excluding the first generated token per request from the decode count.
+Each build received the same 40 prompts on one RTX 3090 with IQ3_S weights, a Q4_K DFlash‑2 draft, a 512K window, one client, high reasoning, temperature 1, top‑p 0.95, top‑k 64 and seed 42. Prompt reuse was off. The official build selected `Q4_1` for global KV automatically. Both fork runs used INT8 KV. Prompt lengths after formatting were 620–1,132 tokens on official Strata and 631–1,143 on the fork.
+
+We used archived results for the first two rows. Answer text and reasoning matched across the two fork runs. Official Strata produced different text. Every solution passed the tests under 16 Python hash seeds.
+
+For each stage we divided total tokens by total time, using each engine’s counters. Official Strata counts the first output token in decode. The fork excludes it. Gains use unrounded rates and official Strata 0.2.38 as the baseline. [Token counts and timings (CSV)](docs/muse-3090/coding-40.csv)
 
 </details>
 
 <details>
-<summary>Single-GPU sampling measurements at temperature 1.0</summary>
+<summary>DFlash‑2 check within niksan/Strata · two short prompts</summary>
 
-One RTX 3090, IQ3_S, Q4_K draft, INT8 KV, 512K window, high reasoning, `top_p=0.95`, `top_k=64`, seed 42. Each number is the median decode rate of three uncached requests after warmup. The baseline uses this same runner with `--serial-sampling`. All output token IDs matched across the six runs per prompt.
+One RTX 3090, IQ3_S, Q4_K draft, INT8 KV, 512K window, high reasoning, `top_p=0.95`, `top_k=64`, seed 42. Each number is the median decode rate of three uncached requests after warmup. For the serial column we ran the fork with `--serial-sampling`. All output token IDs matched across the six runs per prompt.
 
-| Prompt | Output tokens | Serial, tok/s | DFlash‑2, tok/s | Speedup |
-|---|---:|---:|---:|---:|
-| Count from 1 to 50 | 604 | 51.7 | 291.7 | 5.65× |
-| Python function | 826 | 51.6 | 141.6 | 2.74× |
+| Prompt | Output tokens | Serial, tok/s | DFlash‑2, tok/s |
+|---|---:|---:|---:|
+| Count from 1 to 50 | 604 | 51.7 | 291.7 |
+| Python function | 826 | 51.6 | 141.6 |
 
 These are two short checks. Speed depends on how often the draft matches the target. [Reproduce the comparison](engine/src/glimmer15/runner/README.md#how-single-gpu-sampling-works).
 
