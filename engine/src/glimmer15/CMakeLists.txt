@@ -152,7 +152,7 @@ if(GLIMMER_CUDA)
   add_custom_command(OUTPUT glimmer_runner
     COMMAND ${NVCC} ${flags} ${gguf_flags} -O3 -Xcompiler=-fopenmp -L${bin}/../lib ${CMAKE_CURRENT_SOURCE_DIR}/runner/glimmer_runner.cu
       linear.o ${c_objects} ${inference_objects} $<TARGET_FILE:glimmer_weights> $<TARGET_FILE:glimmer_host> -lgomp -lcrypto ${lt_link} -o glimmer_runner
-    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/prefix.hpp runner/sampling.cuh runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
+    DEPENDS glimmer_host runner/control.hpp runner/request.hpp runner/prefix.hpp runner/sampling.cuh runner/tree.cuh runner/glimmer_runner.cu runner/prefill_bench.cuh glimmer/weights/gguf_tile.hpp ${pp_headers} glimmer/kernels/linear.cuh glimmer/weights/weights.hpp
       ${de_headers} glimmer/target/target_engine.hpp linear.o ${c_objects} ${inference_objects} glimmer_weights)
   add_custom_target(runner ALL DEPENDS glimmer_runner tp_probe)
   add_dependencies(runner block_b block_c block_de)
@@ -161,4 +161,12 @@ if(GLIMMER_CUDA)
       "-Drunner=${CMAKE_CURRENT_BINARY_DIR}/glimmer_runner"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_gguf_limits.cmake")
   endif()
+endif()
+
+if(GLIMMER_CUDA AND GLIMMER_GGUF)
+  add_custom_command(OUTPUT test_draft_tree
+    COMMAND ${NVCC} ${flags} -O3 -L${bin}/../lib ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_draft_tree.cu
+      attn_int8.o -o test_draft_tree
+    DEPENDS tests/test_draft_tree.cu runner/tree.cuh glimmer/draft/dflash_engine.hpp ${attn_headers} attn_int8.o)
+  add_custom_target(tree_parity DEPENDS test_draft_tree)
 endif()

@@ -69,7 +69,7 @@ __global__ void project_row(B* res,const float* direction,float scale,
     }
     emit(x,hidden,out,z);
 }
-void Engine::shadow(int m,cudaStream_t s,bool output) {
+void Engine::shadow(int m,cudaStream_t s,bool output,DraftTree* tree) {
     begin(w.state,m,c.bucket,s);
     w.z.phase=0;
     Quant none{};
@@ -92,7 +92,7 @@ void Engine::shadow(int m,cudaStream_t s,bool output) {
         Quant z=no_row?none:(tp?local:w.z);
         bool stop=w.split8&&!output&&i==51;
         if(w.split8)
-            attention8({w.keys[i],kv.pos,kv.error,c.heads,c.bucket,kv.global?w.split8:256,kv.global,w.packed&&kv.global},
+            attention8({w.keys[i],kv.pos,kv.error,c.heads,c.bucket,kv.global?w.split8:256,kv.global,w.packed&&kv.global,0,tree},
                        m,w.q,w.k,w.v,w.gate,stop?nullptr:w.x,reinterpret_cast<Mean*>(w.partial),w.cells,s,
                        [&](const Means& p){return linear.gather(m,w,p,s);});
         else if(m>128)prefill_attention(kv,m,c.chunk,w,z,s);

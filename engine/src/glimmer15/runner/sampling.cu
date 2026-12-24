@@ -97,7 +97,7 @@ __global__ void choose(const int *order,int width,const double *sums,int count,
     for(int i=0;i<count;i+=tile)total+=sums[min(i+tile,count)-1];
     double cutoff;
     int last=locate<false>(sums,count,total*p.top_p,cutoff);
-    const int position=s->pos-p.prompt+row;
+    const int position=s->pos-p.prompt+(p.depth?p.depth[row]:row);
     double draw=draws[position%(2*page)]*cutoff;
     double ignored;
     int pick=locate<true>(sums,last+1,draw,ignored);

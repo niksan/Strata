@@ -33,6 +33,9 @@ Each rank has its own copy. Pass `--gpu-embed` to store them on the GPU.
 | `--kv-type q4`, `int8`, `auto` | Global KV cache. With GGUF weights `int8` (the default) takes 6968 bytes per token on one GPU, and `q4` stores the values in 4 bits, 5512 bytes. Packed INT4 defaults to its own `q4` format, 4160 bytes. |
 | `--vram-budget 12G` | Pick the KV type and prefill width that fit in 96% of the budget on each GPU, or fail before loading. |
 | `--no-draft` | Run the target alone in server mode. |
+| `--draft-pair-scale S` | Experimental CUDA stdio option. Scale the pair score in DFlash-2 proposal ranking from 0 to 1 (default 1). Requires a draft. |
+| `--draft-tree` | Experimental CUDA stdio tree verification with DFlash-2. |
+| `--fast-prefill` | Experimental CUDA stdio prompt tail packing. |
 | `--serial-sampling` | Use single-token sampling when temperature is positive. Greedy requests still use the draft. |
 
 One RTX 3090 processed 260656 input tokens with IQ3_XXS and no draft in
@@ -216,6 +219,66 @@ GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 .venv/bin/python tests/check_sampling.py 
   --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
   --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
 ```
+
+### DFlash-2 proposal ranking
+
+The selector adds a learned score for each predecessor and candidate pair to
+the candidate’s own score. With `--draft-pair-scale 0.5` it adds half the
+pair score. With `0` it ranks by the candidate’s own score alone. This
+changes the proposed sequence. Target logits, filters, random draws,
+verification and commit rules stay the same.
+
+Try the sampling check above with and without `--draft-pair-scale 0.5`.
+Compare the output hashes, tokens per round (`tau`) and median generation
+rates for each prompt. The option applies to the graph run. Each run also
+checks all generated IDs against serial sampling. The server reports
+`timings.draft_pair_scale` when a non-default scale is active.
+For a GPU check without weights, run `build/test_block_de --pair-scale`
+from the engine directory.
+
+### Tree verification and wide prompt tails
+
+Both flags are off by default. They require a single CUDA GPU, GGUF target
+and draft files, and INT8 KV. Leave out `--vram-budget`. The two options
+are independent of each other and of `--draft-pair-scale`.
+
+With `--draft-tree` a round has one anchor and 15 proposal slots. The
+drafter expands the highest-scoring paths using cumulative log probabilities
+from its candidate scores. The target evaluates each node with its own
+ancestors in logical order. Sibling nodes use the same output position for
+RoPE and sampling. The target follows its own draws until there is no
+matching child, a stop token appears or the budget runs out. The runner
+compacts the accepted KV rows and the five sets of hidden states that
+condition the next draft. A non-speculative request skips tree verification.
+The extra tree workspace occupies about 0.53 MiB.
+
+With `--fast-prefill`, eligible text tails use one 128- or 256-row block.
+Causal attention isolates the padding and the draft cache accepts only the
+real rows. The runner keeps the previous path when space is tight, a
+checkpoint would be skipped, or a request has images. This mainly helps
+uneven prompt lengths and some follow-up requests.
+
+Run the GPU checks from `engine/src/glimmer15` after setup. The first
+three executables need no model files. The last two commands use the
+tokenizer directory and GGUF files from the example above.
+
+```bash
+cmake --build build --target tree_parity sampling_parity
+build/test_block_de --pair-scale
+build/test_draft_tree
+build/test_sampling
+for check in check_sampling check_reuse; do
+  GLIMMER_CHUNK=1024 GLIMMER_PREFILL=256 .venv/bin/python "tests/$check.py" \
+    --runner build/glimmer_runner --model-dir "$MODEL_DIR" \
+    --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
+    --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" \
+    --draft-pair-scale 0.5 --draft-tree --fast-prefill
+done
+```
+
+The sampling check compares token IDs against serial decoding. The reuse
+check defaults to greedy decoding. Add `--temperature 1` to `check_reuse.py`
+for sampling or `--length 73728 --edit` for a checkpoint and edit test.
 
 ### Prefix reuse up to 262144 slots
 

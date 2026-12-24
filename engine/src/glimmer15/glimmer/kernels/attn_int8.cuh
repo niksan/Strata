@@ -27,6 +27,15 @@ struct KVPacked {
 static_assert(sizeof(KVPacked)==6784);
 // Room for a window of 2048 keys and 512 new rows.
 constexpr int window=2048,ring8=window+512;
+// Single GPU, 32 query heads, INT8 KV. Each of the 16 physical rows
+// stores one node. Rows at equal depth share a logical token position.
+// The two trailing 32-position blocks are enough even at a block boundary.
+struct alignas(16) DraftTree {
+    int parent[16],depth[16],path[16][16],keep[16];
+    KVBlock view[16][2][2];  // query, KV head, trailing block
+};
+struct TreeLayers {KVBlock* kv[52];};
+void compact_tree_kv(TreeLayers,const DraftTree*,const int*,const int*,cudaStream_t);
 struct Attention {
     void* kv;             // KVBlock or KVPacked [positions/32,kv heads]
     const int* pos;       // committed positions
@@ -37,6 +46,7 @@ struct Attention {
     bool global;
     bool packed=false;    // KVPacked
     int first=0;          // first split of this launch
+    DraftTree* tree=nullptr;
     __host__ __device__ int groups()const{return heads==32?2:1;}
     __host__ __device__ int size()const{return heads/groups();}
     __host__ __device__ int splits()const{

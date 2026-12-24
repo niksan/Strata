@@ -48,6 +48,70 @@ __host__ __device__ int value_index(int s,int d){
     int r=d/16,j=d%16,t=s%8/2;
     return j/2*512+(r*4+t)*16+j%2*8+s/8*2+s%2;
 }
+// Only the final one or two 32-position blocks can contain tree nodes.
+// Give each query its own view with ancestors in logical order, so the
+// existing integer attention keeps its tile alignment and reduction order.
+__global__ void branch_view(Attention a){
+    const int pos=*a.pos, node=blockIdx.x, group=blockIdx.y, part=blockIdx.z;
+    if(*a.error)return;
+    const auto& tree=*a.tree;
+    KVBlock& out=a.tree->view[node][group][part];
+    int i=threadIdx.x;
+    auto source=[&](int row){
+        int rel=part*32+row-pos%32;
+        // Invalid future positions use a finite placeholder, then the
+        // regular causal mask excludes them from both numerator and mass.
+        return pos+(rel<0?rel:rel<=tree.depth[node]?tree.path[node][rel]:0);
+    };
+    int row=i/8, from=source(row), slot=from%32;
+    auto& kv=static_cast<const KVBlock*>(a.kv)[a.block(from,group)];
+    *reinterpret_cast<uint4*>(out.k[row]+(i%8)*16)=
+        *reinterpret_cast<const uint4*>(kv.k[slot]+((i%8)^((row^slot)&1))*16);
+    if(!(i%8)){
+        out.scale[row/2][row%2]=kv.scale[slot/2][slot%2];
+        out.scale[row/2][row%2+2]=kv.scale[slot/2][slot%2+2];
+        out.inverse[row]=kv.inverse[slot];
+    }
+    int s=i%32;
+    from=source(s);
+    auto& v=static_cast<const KVBlock*>(a.kv)[a.block(from,group)];
+    #pragma unroll
+    for(int col=i/32;col<128;col+=8)
+        out.v[value_index(s,col)]=v.v[value_index(from%32,col)];
+}
+
+__global__ void compact_tree(TreeLayers layers,const DraftTree* tree,const int* posptr,const int* kept){
+    int row=threadIdx.x/32,l=threadIdx.x%32,base=*posptr;
+    int src=row<*kept?tree->keep[row]:row;
+    int from=base+src,to=base+row;
+    int layer=blockIdx.x;
+    if(layer%4!=3){from%=ring8;to%=ring8;}
+    KVBlock* cache=layers.kv[layer]+blockIdx.y;
+    auto& a=cache[2*(from/32)];
+    auto& b=cache[2*(to/32)];
+    int s=from%32,t=to%32;
+    signed char k[4],v[4];
+    float sk=0,sv=0,iv=0;
+    if(src!=row){
+        #pragma unroll
+        for(int j=0;j<4;j++){
+            k[j]=a.k[s][key_index(s,l+32*j)];
+            v[j]=a.v[value_index(s,l+32*j)];
+        }
+        if(!l){sk=a.scale[s/2][s%2];sv=a.scale[s/2][s%2+2];iv=a.inverse[s];}
+    }
+    // Read every source before any destination in this layer/group changes.
+    __syncthreads();
+    if(src!=row){
+        #pragma unroll
+        for(int j=0;j<4;j++){
+            b.k[t][key_index(t,l+32*j)]=k[j];
+            b.v[value_index(t,l+32*j)]=v[j];
+        }
+        if(!l){b.scale[t/2][t%2]=sk;b.scale[t/2][t%2+2]=sv;b.inverse[t]=iv;}
+    }
+}
+
 // Normalize one query, key or value and write it as symmetric 8-bit codes
 // over the BF16 input (query) or into the cache.
 struct Query {signed char code[128];float scale;int pad[31];};
@@ -76,10 +140,11 @@ D float pack(const float (&x)[4],unsigned char* codes,unsigned char* steps){
     }
     return scale;
 }
-template<bool Packed> __global__ void encode(Attention a,B* q,const B* k,const B* v){
+template<bool Packed,bool Branch=false> __global__ void encode(Attention a,B* q,const B* k,const B* v){
     int r=blockIdx.y,l=threadIdx.x%32,h=4*blockIdx.x+threadIdx.x/32,g=h-a.heads;
     if(*a.error||g>=a.groups())return;
     int t=*a.pos+r;
+    int rotary=Branch?*a.pos+a.tree->depth[r]:t;
     bool query=g<0;
     auto src=query?q+(r*a.heads+h)*128:k+(r*a.groups()+g)*128;
     float x[4],sum=0;
@@ -91,7 +156,7 @@ template<bool Packed> __global__ void encode(Attention a,B* q,const B* k,const B
     if(!a.global)
         #pragma unroll
         for(int j=0;j<2;j++){
-            float angle=t*(1.f/powf(500000.f,(l+j*32)/64.f)),sn,cs;
+            float angle=rotary*(1.f/powf(500000.f,(l+j*32)/64.f)),sn,cs;
             sincosf(angle,&sn,&cs);
             float u=x[j],w=x[j+2];
             x[j]=u*cs-w*sn;
@@ -172,7 +237,7 @@ D void unpack(const KVPacked* in,KVBlock* out){
 // product of probability and value scale of the query. Warps without queries
 // only help to expand 4-bit blocks.
 constexpr int tile=64,crowd=8;
-template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Attention a,int rows,const Query* q,Mean* out,int stride){
+template<bool Packed,bool Branch=false> __global__ __launch_bounds__(32*crowd,Branch?1:2) void attend(Attention a,int rows,const Query* q,Mean* out,int stride){
     using Block=std::conditional_t<Packed,KVPacked,KVBlock>;
     __shared__ __align__(16) KVBlock stage[Packed?1:2][2];
     __shared__ __align__(16) KVPacked compact[Packed?2:1];
@@ -191,6 +256,14 @@ template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Atten
     };
     int from=blockIdx.z*warps*16>>row,last=min(rows,((blockIdx.z+1)*warps*16+size-1)>>row)-1;
     int pos=*a.pos,split=a.split;
+    const int node=blockIdx.z*warps+warp;
+    int depth=0;
+    if constexpr(Branch){
+        // Physical row order is not depth order. Cover all possible depths
+        // in the CTA, then mask each query against its own logical position.
+        from=0;last=15;
+        depth=a.tree->depth[node];
+    }
     int low=a.global?0:max(0,pos+from-(window-1));
     int start=low/split*split+(a.first+int(blockIdx.x))*split,end=min(start+split,pos+last+1);
     start=max(start,low/tile*tile);
@@ -248,13 +321,21 @@ template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Atten
             __syncthreads();
         }
         if(idle){__syncthreads();continue;}
+        // For each warp the 16 queries all belong to one node.
+        auto block=[&](int b)->const KVBlock&{
+            if constexpr(Branch){
+                int relative=at/32+b-pos/32;
+                if(unsigned(relative)<2u)return a.tree->view[node][g][relative];
+            }
+            return stage[k][b];
+        };
         // Scores of keys 2t and 2t+1 of every eight.
         #pragma unroll
         for(int j=0;j<3;j++)query[1+j]=codes[warp][j][l];
         float u[8][4],peak[2]={};
         #pragma unroll
         for(int o=0;o<8;o++){
-            auto& b=stage[k][o/4];
+            auto& b=block(o/4);
             int key=o%4*8;
             uint4 x=*reinterpret_cast<const uint4*>(b.k[key]+even);
             uint4 y=*reinterpret_cast<const uint4*>(b.k[key]+odd);
@@ -269,7 +350,7 @@ template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Atten
         if(at+tile>pos+from+1||(!a.global&&at<=pos+last-window)){
             U past[2],reach=a.global?1u<<31:window;
             #pragma unroll
-            for(int i=0;i<2;i++)past[i]=pos+(max(index(i),0)>>row)-at-2*t;
+            for(int i=0;i<2;i++)past[i]=pos+(Branch?depth:(max(index(i),0)>>row))-at-2*t;
             #pragma unroll
             for(int o=0;o<8;o++)
                 #pragma unroll
@@ -280,7 +361,7 @@ template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Atten
         float mass[2]={sum.x,sum.y};
         #pragma unroll
         for(int o=0;o<8;o++){
-            float2 v=*reinterpret_cast<const float2*>(stage[k][o/4].inverse+o%4*8+2*t);
+            float2 v=*reinterpret_cast<const float2*>(block(o/4).inverse+o%4*8+2*t);
             #pragma unroll
             for(int z=0;z<4;z++){
                 float w=u[o][z]=exp2(u[o][z]);
@@ -318,8 +399,8 @@ template<bool Packed> __global__ __launch_bounds__(32*crowd,2) void attend(Atten
             }
         #pragma unroll
         for(int j=0;j<16;j+=2){
-            auto x=*reinterpret_cast<const uint4*>(stage[k][0].v+l*16+256*j);
-            auto y=*reinterpret_cast<const uint4*>(stage[k][1].v+l*16+256*j);
+            auto x=*reinterpret_cast<const uint4*>(block(0).v+l*16+256*j);
+            auto y=*reinterpret_cast<const uint4*>(block(1).v+l*16+256*j);
             int d[2][4];
             imma_u8(d[0],p[0],x.x,x.y,true);imma_u8(d[1],p[0],x.z,x.w,true);
             imma_u8(d[0],p[1],y.x,y.y,false);imma_u8(d[1],p[1],y.z,y.w,false);
@@ -368,20 +449,32 @@ __global__ void finish(Means a,const B* gate,B* out){
 void check(cudaError_t e){if(e)throw std::runtime_error(cudaGetErrorString(e));}
 } // namespace
 
+void compact_tree_kv(TreeLayers layers,const DraftTree* tree,const int* pos,const int* count,cudaStream_t st){
+    compact_tree<<<dim3(52,2),512,0,st>>>(layers,tree,pos,count);
+    check(cudaGetLastError());
+}
 void attention8(Attention a,int rows,B* q,const B* k,const B* v,const B* gate,B* out,
                 Mean* p,int cells,cudaStream_t st,const Gather& gather_all){
+    if(a.tree && (a.heads!=32 || rows!=16 || a.packed))
+        throw std::invalid_argument("tree attention needs 16 rows and single-GPU INT8 KV");
     int vectors=rows*a.heads,count=rows*a.size();
     dim3 vectors4((a.heads+a.groups()+3)/4,rows);
     if(a.packed)encode<true><<<vectors4,128,0,st>>>(a,q,k,v);
+    else if(a.tree)encode<false,true><<<vectors4,128,0,st>>>(a,q,k,v);
     else encode<false><<<vectors4,128,0,st>>>(a,q,k,v);
     if(!out)return check(cudaGetLastError());
+    if(a.tree)branch_view<<<dim3(16,2,2),256,0,st>>>(a);
     int warps=std::min((count+15)/16,crowd),teams=(count+16*warps-1)/(16*warps),n=a.splits();
     if(a.packed)warps=std::max(warps,4);
     auto launch=[&](int splits,int stride,Mean* to){
         dim3 grid(splits,a.groups(),teams);
         auto z=reinterpret_cast<const Query*>(q);
         if(a.packed)attend<true><<<grid,32*warps,0,st>>>(a,rows,z,to,stride);
-        else attend<false><<<grid,32*warps,0,st>>>(a,rows,z,to,stride);
+        else if(a.tree){
+            int lanes=a.global?4:8;
+            grid.z=16/lanes;
+            attend<false,true><<<grid,32*lanes,0,st>>>(a,rows,z,to,stride);
+        }else attend<false><<<grid,32*warps,0,st>>>(a,rows,z,to,stride);
     };
     auto last=[&](Means m){
         if(!gather_all||!gather_all(m))finish<<<vectors/8,128,0,st>>>(m,gate,out);

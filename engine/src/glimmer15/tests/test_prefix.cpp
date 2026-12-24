@@ -54,6 +54,21 @@ int main() try {
        !index.skip_draft(32768,70000,256,2048,false) ||
        index.skip_draft(68000,70000,256,2048,false))
         throw std::runtime_error("draft skip boundary");
+    for(int batch:{16,64,128,256,512}) for(int end:{257,2049,32768,32769,65555,524271}){
+        for(int last=1; last<=batch && last<=end; ++last){
+            int width=PrefixIndex::tail_width(end,last,batch,524288,true);
+            if(width && (width<last || width>batch || end-last+width>524288 ||
+                         (end-last)/32768!=(end-1)/32768 || (width!=128 && width!=256)))
+                throw std::runtime_error("unsafe wide tail");
+        }
+    }
+    if(PrefixIndex::tail_width(4095,255,256,524288,true)!=256 ||
+       PrefixIndex::tail_width(3930,90,256,524288,true)!=128 ||
+       PrefixIndex::tail_width(4000,48,256,524288,false)!=0 ||
+       PrefixIndex::tail_width(32769,129,256,524288,true)!=0 ||
+       PrefixIndex::tail_width(32769,129,256,524288,false)!=256 ||
+       PrefixIndex::tail_width(524271,170,256,524288,true)!=0)
+        throw std::runtime_error("incorrect prefill tail selection");
     int snapshots=0;
     for(int p=0;p+256<1048576;p+=256){
         int slot=index.slot(p,p+256,1048576,256);

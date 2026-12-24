@@ -29,6 +29,9 @@ def main():
     parser.add_argument("--gguf", type=Path)
     parser.add_argument("--draft-gguf", type=Path)
     parser.add_argument("--host-embed", action="store_true")
+    parser.add_argument("--draft-tree", action="store_true")
+    parser.add_argument("--draft-pair-scale", type=float)
+    parser.add_argument("--fast-prefill", action="store_true")
     parser.add_argument("--temperature", type=float, default=0, help="Positive values test sampled DFlash-2")
     parser.add_argument("--edit", action="store_true", help="Also edit an interior record and replace the document.")
     args = parser.parse_args()
@@ -45,6 +48,12 @@ def main():
     cmd = [args.runner, args.model_dir, "--serve-stdio", "--capacity", str(args.capacity), "--gpus", "1"]
     if args.gguf and args.draft_gguf:
         cmd += ["--gguf", args.gguf, "--draft-gguf", args.draft_gguf]
+    if args.draft_tree:
+        cmd.append("--draft-tree")
+    if args.fast_prefill:
+        cmd.append("--fast-prefill")
+    if args.draft_pair_scale is not None:
+        cmd.extend(["--draft-pair-scale", str(args.draft_pair_scale)])
     if args.host_embed:
         cmd.append("--host-embed")
     previous = []
@@ -64,6 +73,7 @@ def main():
             assert "error" not in out, out.get("error")
             if args.temperature:
                 assert out["sample_dflash"] and out["mode"] == "graph"
+            assert bool(out.get("draft_tree")) == args.draft_tree
             cached = out["cached_tokens"]
             answer_ids = out.pop("ids")
             answer = fmt.decode(answer_ids)

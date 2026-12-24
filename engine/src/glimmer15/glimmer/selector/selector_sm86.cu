@@ -25,7 +25,7 @@ __global__ void pairs(Selector w,const State* s,const Candidate* c,const B* gate
         v+=float(a)*float(w.successor[succ.id*256+k]);
     }
     v=warp_sum(v);
-    if(!lane)scores[row*256+j]=succ.score+float(B(v));
+    if(!lane)scores[row*256+j]=succ.score+w.pair_scale*float(B(v));
 }
 __global__ void choose(const State* s,const Candidate* c,const float* scores,int* ids){
     int last=0;

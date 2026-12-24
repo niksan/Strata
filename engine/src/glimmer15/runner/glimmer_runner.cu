@@ -14,6 +14,7 @@
 #include "control.hpp"
 #include "request.hpp"
 #include "sampling.cuh"
+#include "tree.cuh"
 #include "prefix.hpp"
 #include <iostream>
 #include <cstring>
@@ -359,6 +360,15 @@ struct Rank: t::Linear {
     d::Model model{};
     d::Ops ops{};
     d::Scratch *buf=nullptr;
+    t::DraftTree* tree=nullptr;
+    t::TreeLayers tree_layers{};
+    void enable_tree(){
+        require(n==1 && head.l.ggml && w.split8 && !w.packed && cache && !sim && !teacher && !directed,
+                "tree verification requires one CUDA GPU, GGUF, DFlash-2 and INT8 KV");
+        use();
+        tree=mem.alloc<t::DraftTree>(1);
+        for(int j=0;j<52;j++)tree_layers.kv[j]=static_cast<t::KVBlock*>(w.keys[j]);
+    }
     d::State *state=nullptr;
     d::Cache *cache=nullptr;
     d::RoundOutput *out=nullptr,*host=nullptr;
@@ -816,12 +826,12 @@ struct Rank: t::Linear {
     static cudaError_t verify(void *u,const d::State*,const int *ids,int*,B*,cudaStream_t st){
         auto& r=*(Rank*)u;
         lookup<<<16,512,0,st>>>(r.embedding,ids,r.w.res,nullptr);
-        r.engine->shadow(16,st);return cudaGetLastError();
+        r.engine->shadow(16,st,true,r.tree);return cudaGetLastError();
     }
     static cudaError_t publish(void *u,const d::State *s,cudaStream_t st){
         ((Rank*)u)->engine->commit(&s->commit_k,st);return cudaGetLastError();
     }
-    void prefill(int rows,bool last,bool with_draft,int pad=0){
+    void prefill(int rows,bool last,bool with_draft,int pad=0,bool wide_tail=false){
         lookup<<<rows,512,0,stream>>>(embedding,prompt,w.res,w.state);
         if(image)scatter_image<<<rows,512,0,stream>>>(prompt,w.state,image,w.res);
         skip_head=!last||directed;
@@ -830,12 +840,15 @@ struct Rank: t::Linear {
         head_rows=0;
         skip_head=false;
         if(directed&&last)teacher_ids<<<1,16,0,stream>>>(state,prompt,buf->target);
-        advance_prompt<<<1,1,0,stream>>>(state,rows,last?buf->target:nullptr);
+        // prefix() uses the physical stride for its projections, but
+        // rope<true> stores only committed_count rows. Publish the logical
+        // length first so padding never overwrites live draft-ring entries.
+        advance_prompt<<<1,1,0,stream>>>(state,wide_tail?rows-pad:rows,last?buf->target:nullptr);
         mark("fc_kv");
         if(with_draft&&rows>16)
             CU(d::prefix(model,ops,state,w.taps,cache,rows,concat,w.branch,w.x,w.g,w.up,stream));
         else if(!last&&with_draft)CU(d::append(model,ops,state,w.taps,cache,buf,stream));
-        if(pad)trim_prefix<<<dim3(pad,5),256,0,stream>>>(state,cache,w.state,pad,with_draft);
+        if(pad&&!wide_tail)trim_prefix<<<dim3(pad,5),256,0,stream>>>(state,cache,w.state,pad,with_draft);
         CU(cudaGetLastError());
     }
     void round(bool serial){
@@ -853,6 +866,11 @@ struct Rank: t::Linear {
                                  bool(proposal&1),bool(proposal&2),bool(proposal&4),bool(proposal&8)};
                 CU(d::propose(model,ops,state,w.taps,cache,buf,plan,stream));
             }
+            if(tree){
+                // This softmax parameter ranks draft paths only. The target
+                // still uses the per-request sampling settings below.
+                d::expand_tree<<<1,256,0,stream>>>(tree,buf->candidates,buf->lattice,buf->ids,1.f/1.5f);
+            }
             mark("verify");
             if(directed){
                 // Acceptance on a fixed trajectory. Every row that can be
@@ -866,7 +884,11 @@ struct Rank: t::Linear {
             // mismatch. Later rows were conditioned on the wrong prefix.
             if(sample_params.temperature>0)
                 CU(sampling::sample(sampler,V,sample_params,state,logits,buf->target,stream));
-            d::commit(state,buf->ids,buf->target,out,stream);
+            if(tree){
+                d::accept_tree<<<1,1,0,stream>>>(state,buf->ids,buf->target,out,tree);
+                t::compact_tree_kv(tree_layers,tree,&w.state->pos,&state->committed_count,stream);
+                d::commit_taps<<<dim3(H/256,5),256,0,stream>>>(state,tree,w.taps);
+            }else d::commit(state,buf->ids,buf->target,out,stream);
             CU(publish(this,state,stream));
         }
         CU(cudaGetLastError());
@@ -1019,6 +1041,7 @@ struct Session {
         require(dst.good()&&written==test.tokens,"teacher output size");
         cout<<name<<" "<<tag<<" rows="<<written<<std::endl;
     }
+    bool fast_prefill=false;
     glimmer::PrefixIndex checkpoints;
     vector<int> previous;
     vector<uint16_t> previous_image;
@@ -1075,7 +1098,12 @@ struct Session {
         // overwrite a live draft-ring slot by speculatively padding it.
         int pad=batch>128&&last>64&&last<128&&p+128-last<=std::min(d::W,ranks[0]->allocation)
                 &&env("GLIMMER_PP_PAD",1)?128-last:0;
-        int tail=last==batch||pad?0:(last-1)/16;
+        const int wide_tail=fast_prefill && resident && !options->image_rows &&
+                !directed && !ranks[0]->sim && ranks[0]->head.l.ggml && !ranks[0]->w.packed
+            ? glimmer::PrefixIndex::tail_width(p,last,batch,ranks[0]->allocation,extended&&retain)
+            : 0;
+        if(wide_tail)pad=wide_tail-last;
+        int tail=last==batch||pad||wide_tail?0:(last-1)/16;
         last-=16*tail;
         int early=(!resident&&!serial&&!getenv("GLIMMER_AUDIT")&&!env("GLIMMER_NO_DRAFT_SKIP",0))?std::max(0,(p-d::W)/batch):0;
         const bool prune=extended&&resident&&drafts&&!serial&&!env("GLIMMER_NO_DRAFT_SKIP",0);
@@ -1091,7 +1119,8 @@ struct Session {
             if(sampled_draft){
                 r.use();
                 r.enable_sampling();
-                r.sample_params={p,options->top_k,options->temperature,options->top_p,options->min_p};
+                r.sample_params={p,options->top_k,options->temperature,options->top_p,options->min_p,
+                                 r.tree?r.tree->depth:nullptr};
             }
             r.collect_logits=sampling||audit;
             r.reset(input,test.tokens,test.precision,test.wire,cached,restore_slot);
@@ -1114,7 +1143,7 @@ struct Session {
             while(reach<need && reach<limit) reach=std::min(limit,reach*2);
             return std::min(limit,need<=512?512:need<=1024?1024:need<=2048?2048:reach);
         };
-        int live=bucket(p+16);
+        int live=bucket(p+(wide_tail?std::max(16,pad):16));
         auto capture_decode=[&](Rank& r){
             r.cfg.bucket=live;
             r.engine=std::make_unique<t::Engine>(r.cfg,r.w,r);
@@ -1214,7 +1243,7 @@ struct Session {
         });
         each([&](Rank& r){
             r.profiling=!r.id&&env("GLIMMER_PP_PROFILE",0);
-            r.mark("verify");r.prefill(last+pad,true,(resident&&drafts)||!serial,pad);
+            r.mark("verify");r.prefill(last+pad,true,(resident&&drafts)||!serial,pad,wide_tail!=0);
             // Short tails normally enter the draft ring only in the next
             // proposal. Materialize them even for a one-token response.
             if(resident&&drafts&&last+pad<=16)
@@ -1355,6 +1384,10 @@ struct Session {
         }
         double sec=end-started;
         cout<<"{";
+        if(!serial && ranks[0]->tree)cout<<"\"draft_tree\":true,";
+        if(wide_tail)cout<<"\"prefill_tail_rows\":"<<wide_tail<<",\"prefill_pad\":"<<pad<<",";
+        if(!serial && ranks[0]->model.selector.pair_scale!=1.f)
+            cout<<"\"draft_pair_scale\":"<<ranks[0]->model.selector.pair_scale<<",";
         if(sampled_draft)cout<<"\"sample_dflash\":true,";
         cout<<"\"tp\":\""<<test.topology<<"\",\"mode\":\""<<test.mode<<"\",\"precision\":\""<<test.precision
             <<"\",\"wire\":\""<<test.wire<<"\",\"prompt\":\""<<std::filesystem::path(test.path).filename().string()
@@ -1415,6 +1448,8 @@ int main(int argc,char** argv){
         string layers=setting("GLIMMER_CVEC_LAYERS","1:51");
         string gguf_path,draft_path;
         bool serve=false,no_draft=false,serial_sampling=false;
+        float draft_pair_scale=1.f;
+        bool pair_scale_set=false,fast_prefill=false,draft_tree=false;
         double budget=0; // MiB for the whole process on each GPU
         int devices=1,capacity=12288;
         int pos=1;
@@ -1422,6 +1457,17 @@ int main(int argc,char** argv){
             string key=argv[i];
             if(key=="--serve-stdio")serve=true;
             else if(key=="--serial-sampling")serial_sampling=true;
+            else if(key=="--fast-prefill")fast_prefill=true;
+            else if(key=="--draft-tree")draft_tree=true;
+            else if(key=="--draft-pair-scale"){
+                require(++i<argc,"missing --draft-pair-scale value");
+                char* end=nullptr;
+                double value=std::strtod(argv[i],&end);
+                require(end!=argv[i]&&!*end&&value>=0&&value<=1,
+                        "invalid --draft-pair-scale (expected 0 to 1)");
+                draft_pair_scale=float(value);
+                pair_scale_set=true;
+            }
             else if(key=="--host-embed")host_embed=true;
 #ifdef GLIMMER_GGUF
             else if(key=="--gguf"||key=="--draft-gguf"){
@@ -1453,11 +1499,17 @@ int main(int argc,char** argv){
                 (key=="--cvec"?path:key=="--cvec-scale"?scale:layers)=argv[i];
             }else argv[pos++]=argv[i];
         }
+        require(!(fast_prefill||draft_tree)||(serve&&devices==1&&!gguf_path.empty()&&!draft_path.empty()&&!no_draft
+                &&setting("GLIMMER_KV","int8")=="int8"&&!budget),
+                string(draft_tree?"--draft-tree":"--fast-prefill")+
+                " requires CUDA stdio, one GPU, GGUF target and draft, INT8 KV and no VRAM budget");
+        require(!pair_scale_set||serve,"--draft-pair-scale requires --serve-stdio");
+        require(!pair_scale_set||!no_draft,"--draft-pair-scale requires a draft");
         argc=pos;
         control.load(path,scale,layers);
         if(serve?argc!=2:(argc!=3&&argc!=8)){
             cerr<<"glimmer_runner MODEL_ROOT PLAN.txt | MODEL_ROOT 1|2|4|hybrid serial|graph|eager a8|mix|qad|a16 fp32|bf16 TOKENS IDS.json\n"
-                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed] [--serial-sampling]\n"
+                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed] [--serial-sampling] [--draft-pair-scale S] [--fast-prefill] [--draft-tree]\n"
                 <<"GGUF: --gguf FILE [--draft-gguf FILE | --no-draft] [--max-ctx N] [--kv-type q4|int8|auto] [--vram-budget 12G]\n"
                 <<"Options: [--cvec FILE.gguf] [--cvec-scale S] [--cvec-layers FIRST:LAST]\n";
             return 2;
@@ -1514,6 +1566,9 @@ int main(int argc,char** argv){
 #endif
         if(serve){
             Session session(devices,false,wt,dr,capacity);
+            session.fast_prefill=fast_prefill;
+            if(draft_tree)session.ranks[0]->enable_tree();
+            for(auto& rank:session.ranks)rank->model.selector.pair_scale=draft_pair_scale;
             cout<<"{\"ready\":true,\"capacity\":"<<capacity<<"}"<<std::endl;
             string line;
             while(std::getline(std::cin,line)){

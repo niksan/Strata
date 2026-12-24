@@ -82,9 +82,14 @@ class Runner:
             cmd.append("--host-embed")
         if getattr(args, "no_draft", False):
             cmd.append("--no-draft")
+        if getattr(args, "draft_tree", False):
+            cmd.append("--draft-tree")
+        if getattr(args, "fast_prefill", False):
+            cmd.append("--fast-prefill")
         if getattr(args, "serial_sampling", False):
             cmd.append("--serial-sampling")
-        for flag in ("cvec", "cvec_scale", "cvec_layers", "gguf", "draft_gguf", "kv_type", "vram_budget"):
+        for flag in ("cvec", "cvec_scale", "cvec_layers", "gguf", "draft_gguf", "kv_type", "vram_budget",
+                     "draft_pair_scale"):
             value = getattr(args, flag, None)
             if value is not None:
                 cmd.extend(["--" + flag.replace("_", "-"), str(value)])
@@ -353,6 +358,13 @@ def main():
     parser.add_argument("--top-p", type=float, help="Nucleus probability, default 0.95")
     parser.add_argument("--min-p", type=float, help="Minimum probability relative to the peak, default 0")
     parser.add_argument("--seed", type=int, help="Seed each request for repeatable sampling")
+    if not metal:
+        parser.add_argument("--draft-tree", action="store_true",
+                            help="Experimental DFlash-2 tree verification, one CUDA GPU and INT8 KV")
+        parser.add_argument("--fast-prefill", action="store_true",
+                            help="Experimental wide GGUF prompt tails, one CUDA GPU and INT8 KV")
+        parser.add_argument("--draft-pair-scale", type=float,
+                            help="Experimental DFlash-2 token-pair score weight, 0 to 1 (default 1)")
     parser.add_argument("--serial-sampling", action="store_true",
                         help="Disable DFlash-2 for requests with positive temperature")
     parser.add_argument("--no-draft", action="store_true", help="GGUF target alone, saves about 2.2 GiB")
@@ -374,6 +386,11 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=18000)
     args = parser.parse_args()
+    if getattr(args, "draft_pair_scale", None) is not None:
+        if not 0 <= args.draft_pair_scale <= 1:
+            parser.error("--draft-pair-scale must be between 0 and 1")
+        if args.no_draft:
+            parser.error("--draft-pair-scale requires a draft")
     if args.temperature is not None and not 0 <= args.temperature <= 2:
         parser.error("--temperature must be between 0 and 2")
     if args.top_k is not None and not 0 <= args.top_k <= 202048:

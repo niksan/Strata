@@ -148,6 +148,19 @@ class MetalTest(unittest.TestCase):
         proc.stdin.write.assert_called_once()
         proc.stdin.close.assert_called_once()
 
+    def test_cuda_experiments_are_opt_in(self):
+        for flag in ("--fast-prefill", "--draft-tree"):
+            self.assertNotIn(flag, server.Runner.cuda_command(self.args))
+        self.args.fast_prefill = self.args.draft_tree = True
+        cmd = server.Runner.cuda_command(self.args)
+        self.assertIn("--draft-tree", cmd)
+        self.assertIn("--fast-prefill", cmd)
+
+    def test_cuda_forwards_zero_pair_scale(self):
+        self.args.draft_pair_scale = 0.0
+        cmd = server.Runner.cuda_command(self.args)
+        self.assertEqual(cmd[cmd.index("--draft-pair-scale") + 1], "0.0")
+
     @patch.object(server, "metal", None)
     @patch.object(server, "ChatFormat")
     @patch.object(server.subprocess, "Popen")

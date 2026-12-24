@@ -8,6 +8,8 @@ constexpr int page=4096;
 struct Params {
     int prompt, top_k;
     double temperature, top_p, min_p;
+    // Alternative branches at the same output position share one draw.
+    const int* depth=nullptr;
 };
 struct Workspace {
     int *offsets, *ids, *order;

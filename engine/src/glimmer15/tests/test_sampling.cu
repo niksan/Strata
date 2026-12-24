@@ -38,6 +38,9 @@ int main(){
     auto state=mem.alloc<draft::State>(1);
     auto logits=mem.alloc<float>(n);
     auto target=mem.alloc<int>(rows);
+    auto depths=mem.alloc<int>(rows);
+    const int depth[rows]={0,1,2,1,3,2,2,4,3,1,5,4,6,2,3,7};
+    check(cudaMemcpy(depths,depth,sizeof(depth),cudaMemcpyHostToDevice));
     std::mt19937 gen(37);
     std::vector<float> scores(n);
     for(auto& x:scores)x=(int(gen()%513)-256)/32.f; // many exact ties
@@ -49,7 +52,7 @@ int main(){
         greedy[r]=int(std::max_element(start,start+vocab)-start);
     }
     check(cudaMemcpy(logits,scores.data(),n*sizeof(float),cudaMemcpyHostToDevice));
-    auto test=[&](int pos,int k,double temp,double top_p,double min_p){
+    auto test=[&](int pos,int k,double temp,double top_p,double min_p,bool tree=false){
         Options ref;
         ref.rng.seed(731+pos);
         ref.temperature=temp;
@@ -59,14 +62,20 @@ int main(){
         auto rng=ref.rng;
         std::vector<double> draws(2*sampling::page);
         int expected[rows],actual[rows];
+        auto init=ref.rng;
         for(int r=0;r<rows;r++){
             draws[(pos+r)%draws.size()]=std::uniform_real_distribution<double>()(rng);
             auto first=scores.begin()+r*vocab;
+            if(tree){
+                // Siblings use the same draw with different target logits.
+                ref.rng=init;
+                for(int i=0;i<depth[r];i++)std::uniform_real_distribution<double>()(ref.rng);
+            }
             expected[r]=ref.sample(std::vector<float>(first,first+vocab));
         }
         check(cudaMemcpy(w.draws,draws.data(),draws.size()*sizeof(double),cudaMemcpyHostToDevice));
         check(cudaMemcpy(target,greedy,sizeof(greedy),cudaMemcpyHostToDevice));
-        sampling::Params p{32769,k,temp,top_p,min_p};
+        sampling::Params p{32769,k,temp,top_p,min_p,tree?depths:nullptr};
         draft::State s{};
         s.pos=p.prompt+pos;
         check(cudaMemcpy(state,&s,sizeof(s),cudaMemcpyHostToDevice));
@@ -85,6 +94,9 @@ int main(){
     test(107,32,.8,.90,.01);
     test(4091,64,1.,.95,0.);
     test(8191,65,1.,.95,1.);
+    test(4093,64,1.,.95,0.,true);
+    test(8189,64,1.,.95,0.,true);
+    test(8189,257,0.6,.9,.01,true);
     test(8192,257,2.,.96,.3);
     test(8195,0,.95,.93,0.);
     test(12345,0,1.,1.,0.);

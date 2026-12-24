@@ -127,6 +127,36 @@ API requests override individual settings. With a positive temperature, look for
 
 The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
 
+#### Experimental Muse optimizations on CUDA
+
+For a single GPU with a GGUF target, GGUF draft and INT8 KV cache, try the options below. Set `GGUF` to the directory containing both files. The tokenizer still comes from the model directory.
+
+```bash
+./muse.sh serve 512k --reasoning-effort high --max-tokens 0 \
+  --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
+  --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" \
+  --kv-type int8 --draft-pair-scale 0.5 --draft-tree --fast-prefill
+```
+
+- `--draft-pair-scale 0.5` halves the weight DFlash‑2 gives to adjacent token pairs. The default weight is 1.
+- `--draft-tree` verifies multiple possible continuations in one round. The cache keeps the path selected by Muse. Look for `timings.draft_tree` in the API response.
+- `--fast-prefill` combines short passes at the end of a text prompt. When the optimization applies, `timings.prefill_tail_rows` reports the block width and `timings.prefill_pad` counts temporary padding rows. These rows do not consume context slots.
+
+All three options are opt-in. The launcher never enables them based on the GPU name. We measured them on one RTX 3090. On other GPUs, start without these flags and try one at a time. Compare `timings.tau`, `timings.tok_s` and `timings.prefill_tok_s` with the same prompt and seed. Speed varies by request. [Token and cache checks](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails).
+
+<details>
+<summary>40 coding tasks on one RTX 3090 · IQ3_S · 512K window</summary>
+
+| Options | Decode, tok/s | Prefill, tok/s | Rounds | Passed |
+|---|---:|---:|---:|---:|
+| Original settings | 145.40 | 1,722.55 | 73,432 | 40/40 |
+| `--draft-pair-scale 0.5` | 156.76 | 1,771.88 | 70,218 | 40/40 |
+| All three flags above | **191.85** | **1,991.97** | **54,875** | **40/40** |
+
+One client, high reasoning, temperature 1, top‑p 0.95, top‑k 64, seed 42, Q4_K draft and INT8 KV. Prompt reuse was off. Inputs ranged from 631 to 1,143 tokens. These rates describe short prompts and long answers within a 512K window. The two earlier runs were archived. Answer text and reasoning matched on all 40 requests, with 270,161 output tokens per run. Each solution passed the tests under 16 Python hash seeds. Rates use total tokens divided by total stage time, excluding the first generated token per request from the decode count.
+
+</details>
+
 <details>
 <summary>Single-GPU sampling measurements at temperature 1.0</summary>
 

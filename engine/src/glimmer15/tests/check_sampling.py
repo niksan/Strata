@@ -18,8 +18,14 @@ PROMPTS = {
 def run(args, requests, serial):
     cmd = [args.runner, args.model_dir, "--serve-stdio", "--capacity", "524288", "--gpus", "1",
            "--gguf", args.gguf, "--draft-gguf", args.draft_gguf, "--kv-type", "int8"]
+    if not serial and args.fast_prefill:
+        cmd.append("--fast-prefill")
+    if not serial and args.draft_tree:
+        cmd.append("--draft-tree")
     if serial:
         cmd.append("--serial-sampling")
+    elif args.draft_pair_scale is not None:
+        cmd.extend(["--draft-pair-scale", str(args.draft_pair_scale)])
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
         try:
             assert json.loads(proc.stdout.readline())["capacity"] == 524288
@@ -29,6 +35,7 @@ def run(args, requests, serial):
                 assert "error" not in reply, reply.get("error")
                 assert reply["mode"] == ("serial" if serial else "graph")
                 assert bool(reply.get("sample_dflash")) == (not serial)
+                assert bool(reply.get("draft_tree")) == (args.draft_tree and not serial)
                 assert reply["cached_tokens"] == 0
                 return reply
             # Warm the kernels and sampling workspace, then time uncached prompts.
@@ -51,8 +58,13 @@ def main():
     parser.add_argument("--runner", type=Path, required=True)
     parser.add_argument("--gguf", type=Path, required=True)
     parser.add_argument("--draft-gguf", type=Path, required=True)
+    parser.add_argument("--draft-tree", action="store_true")
+    parser.add_argument("--fast-prefill", action="store_true")
+    parser.add_argument("--draft-pair-scale", type=float, help="Change only DFlash-2 proposals")
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
+    if args.draft_pair_scale is not None and not 0 <= args.draft_pair_scale <= 1:
+        parser.error("--draft-pair-scale must be between 0 and 1")
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     fmt = ChatFormat(args.model_dir)
@@ -71,6 +83,8 @@ def main():
         print(json.dumps(dict(prompt=name, input_tokens=len(request["ids"]), output_tokens=len(ids),
                               sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
                               serial_tok_s=a, dflash_tok_s=b, speedup=b/a,
+                              draft_tree=args.draft_tree, fast_prefill=args.fast_prefill,
+                              draft_pair_scale=graph[name][0].get("draft_pair_scale", 1.0),
                               serial=[r["tok_s"] for r in serial[name]],
                               dflash=[r["tok_s"] for r in graph[name]],
                               tau=graph[name][0]["tau"])), flush=True)

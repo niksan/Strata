@@ -77,6 +77,36 @@ void fixtures(string path,string model){
     select({proj.p,pred.p,succ.p},state.p,candidates.p,x.p,g.p,lattice.p,chosen.p,0);
     got=chosen.get();for(int i=1;i<=15;i++)CHECK(got[i]==241-16*i);
 }
+// Synthetic two-token contest. Token 1 has a higher unary score, token
+// 2 wins only when its learned predecessor bonus gets full weight.
+void pair_scale_test(){
+    vector<B> projection(256*H),pre(3*256),post(3*256),x(15*H);
+    projection[0]=B(1.f);
+    for(int r=0;r<15;r++)x[r*H]=B(1.f);
+    for(int i=0;i<3;i++)pre[i*256]=B(1.f);
+    post[2*256]=B(2.f);
+    vector<Candidate> pool(15*16,Candidate{-10.f,0});
+    for(int r=0;r<15;r++){
+        pool[r*16]={1.5f,1};
+        pool[r*16+1]={0.f,2};
+    }
+    Device<B> proj(projection),pred(pre),succ(post),hidden(x),gate(15*256);
+    Device<Candidate> candidates(pool);
+    Device<State> state;state.put({State{0}});
+    Device<float> scores(15*16*16);
+    Device<int> ids(16);
+    Selector selector{proj.p,pred.p,succ.p};
+    auto check=[&](int expected){
+        select(selector,state.p,candidates.p,hidden.p,gate.p,scores.p,ids.p,0);
+        auto got=ids.get();
+        CHECK(got[0]==0);
+        for(int i=1;i<16;i++)CHECK(got[i]==expected);
+    };
+    check(2);
+    selector.pair_scale=0.5f;check(1);
+    selector.pair_scale=0.75f;check(1); // tie goes to the lower token id
+    selector.pair_scale=0.f;check(1);
+}
 void accept_test(){
     Device<State> state;Device<int> ids(M),target(M);Device<RoundOutput> out;
     cudaStream_t st;CU(cudaStreamCreateWithFlags(&st,cudaStreamNonBlocking));
@@ -395,6 +425,7 @@ struct Bench {
 };
 int main(int argc,char** argv){
     setbuf(stdout,nullptr);
+    if(argc==2&&string(argv[1])=="--pair-scale"){pair_scale_test();return 0;}
     CHECK(argc>=3);
     string mode=argc>3?argv[3]:"all";
     if(mode=="wave2"||mode=="wave4"){
@@ -414,7 +445,7 @@ int main(int argc,char** argv){
     CHECK(mode=="unit"||mode=="tp"||mode=="all");
     bool direct=mode!="unit"&&tp::probe({0,1,2,3});
     CU(cudaSetDevice(0));
-    if(mode!="tp"){fixtures(argv[1],argv[2]);accept_test();boundary();round_test();}
+    if(mode!="tp"){fixtures(argv[1],argv[2]);pair_scale_test();accept_test();boundary();round_test();}
     if(mode!="unit"){Bench(2,direct).run();Bench(4,direct).run();}
     printf("failures=%d\n",failures);
     return failures?1:0;

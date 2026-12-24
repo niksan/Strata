@@ -63,7 +63,7 @@ public:
     // Caller supplies normalized embeddings in res. One shadow at a time.
     // Without output, 8-bit attention stops at the last keys and values:
     // taps are complete, but res and x are not, and there is no head.
-    void shadow(int rows,cudaStream_t,bool output=true);
+    void shadow(int rows,cudaStream_t,bool output=true,DraftTree* tree=nullptr);
     // k = accepted guesses, plus one implicit anchor. Device k for graph replay.
     void commit(const int *k,cudaStream_t);
     void commit(int k,cudaStream_t);

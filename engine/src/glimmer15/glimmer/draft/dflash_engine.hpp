@@ -17,6 +17,8 @@ struct RoundOutput {
 static_assert(sizeof(RoundOutput)==80 && sizeof(Candidate)==8);
 struct Selector {
     const B *projection,*predecessor,*successor;
+    // Proposal ranking only. The target still verifies each emitted token.
+    float pair_scale=1.f;
 };
 struct Conv { const B *projection,*base; };
 struct Layer {
