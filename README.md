@@ -1,8 +1,10 @@
 **English** · [Русский](README.ru.md)
 
-![niksan / Strata — Muse Glimmer 1.5 30B on a single RTX 3090](docs/media/muse-3090.svg)
+![Muse Glimmer 1.5 30B on one RTX 3090. With three experimental flags, IQ3_S and a 512K window, decode reached 191.85 tok/s, up 31.95%. All 40 tasks passed.](docs/media/muse-3090.svg)
 
 # Muse Glimmer 1.5 30B on one RTX 3090
+
+[Three experimental CUDA flags and the 40-task benchmark](#experimental-muse-optimizations-on-cuda)
 
 Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card IQ3_S retrieval test](docs/muse-3090/README.md), Muse found all five random codes in a document with **1,032,176 input tokens**. Each changed question reused 1,031,936 tokens.
 
@@ -144,8 +146,10 @@ For a single GPU with a GGUF target, GGUF draft and INT8 KV cache, try the optio
 
 All three options are opt-in. The launcher never enables them based on the GPU name. We measured them on one RTX 3090. On other GPUs, start without these flags and try one at a time. Compare `timings.tau`, `timings.tok_s` and `timings.prefill_tok_s` with the same prompt and seed. Speed varies by request. [Token and cache checks](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails).
 
+![40 coding tasks, IQ3_S and a 512K window. With all three flags, decode rose from 145.40 to 191.85 tok/s and prefill from 1,722.55 to 1,991.97 tok/s.](docs/media/muse-coding-en.svg)
+
 <details>
-<summary>40 coding tasks on one RTX 3090 · IQ3_S · 512K window</summary>
+<summary>Results table and method for the 40 coding tasks</summary>
 
 | Options | Decode, tok/s | Prefill, tok/s | Rounds | Passed |
 |---|---:|---:|---:|---:|
@@ -195,9 +199,11 @@ These original packed INT4 measurements predate extended prompt reuse. Each row 
 | 512K | 507,888 | 574.23 | 63.06 | Yes |
 | 1M | 1,032,176 | 346.11 | 35.06 | Yes |
 
-The full 1M HTTP request took **50 min 31 s** after the model was loaded. The chart tracks prefill within that one request. These measurements cover key retrieval. Coding and reasoning quality require a separate benchmark.
+With packed INT4, prefill took **49 min 42 s** for 1,032,176 tokens. The full HTTP request took **50 min 31 s**.
 
-![Average and interval prefill rates during the 1M request](docs/media/muse-prefill-en.svg)
+The chart shows two separate 1M key retrieval runs. IQ3_S and packed INT4 used different reasoning, control vector and cache settings.
+
+![Prefill over 1,032,176 tokens. Left, cumulative average. Right, speed per block. IQ3_S averaged 876.42 tok/s and packed INT4 averaged 346.11 tok/s.](docs/media/muse-prefill-en.svg)
 
 [Method, timings, peak VRAM and chart data](docs/muse-3090/README.md)
 

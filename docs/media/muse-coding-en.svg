@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="518" viewBox="0 0 1440 518" role="img" aria-labelledby="title description">
+  <title id="title">Speed on 40 coding tasks</title>
+  <desc id="description">Decode and prefill in tokens per second. Original settings: 145.40 and 1,722.55. Pair scale 0.5: 156.76 and 1,771.88. All three flags: 191.85 and 1,991.97. All answers and reasoning matched.</desc>
+    <rect x="0" y="0" width="1440" height="518" fill="#101825"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif">
+    <text x="54" y="69" font-size="39" font-weight="bold" fill="#f3f6ff">Speed on 40 coding tasks</text>
+    <text x="1386" y="67" font-size="27" font-weight="bold" text-anchor="end" fill="#70f5d6">40/40 passed in every run</text>
+    <text x="55" y="119" font-size="26" fill="#b2c5dc">RTX 3090  ·  IQ3_S  ·  512K window  ·  631–1,143 input tokens</text>
+    <path d="M54 155H1386M54 437H1386" stroke="#34485f" stroke-width="2" fill="none"/>
+    <text x="54" y="209" font-size="27" font-weight="bold" fill="#b2c5dc">Settings</text>
+    <text x="382" y="209" font-size="27" font-weight="bold" fill="#f3f6ff">Decode, tok/s</text>
+    <text x="850" y="209" font-size="29" font-weight="bold" text-anchor="end" fill="#70f5d6">+31.95%</text>
+    <rect x="382" y="244" width="333" height="29" rx="5" fill="#233449"/>
+    <rect x="382" y="244" width="242.09" height="29" rx="5" fill="#b2c5dc"/>
+    <text x="850" y="269" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">145.40</text>
+    <rect x="382" y="309" width="333" height="29" rx="5" fill="#233449"/>
+    <rect x="382" y="309" width="261.00" height="29" rx="5" fill="#b9a3ff"/>
+    <text x="850" y="334" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">156.76</text>
+    <rect x="382" y="374" width="333" height="29" rx="5" fill="#233449"/>
+    <rect x="382" y="374" width="319.43" height="29" rx="5" fill="#70f5d6"/>
+    <text x="850" y="399" font-size="28" font-weight="bold" text-anchor="end" fill="#70f5d6">191.85</text>
+    <text x="906" y="209" font-size="27" font-weight="bold" fill="#f3f6ff">Prefill, tok/s</text>
+    <text x="1386" y="209" font-size="29" font-weight="bold" text-anchor="end" fill="#70f5d6">+15.64%</text>
+    <rect x="906" y="244" width="318" height="29" rx="5" fill="#233449"/>
+    <rect x="906" y="244" width="273.89" height="29" rx="5" fill="#b2c5dc"/>
+    <text x="1386" y="269" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">1,722.55</text>
+    <rect x="906" y="309" width="318" height="29" rx="5" fill="#233449"/>
+    <rect x="906" y="309" width="281.73" height="29" rx="5" fill="#b9a3ff"/>
+    <text x="1386" y="334" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">1,771.88</text>
+    <rect x="906" y="374" width="318" height="29" rx="5" fill="#233449"/>
+    <rect x="906" y="374" width="316.72" height="29" rx="5" fill="#70f5d6"/>
+    <text x="1386" y="399" font-size="28" font-weight="bold" text-anchor="end" fill="#70f5d6">1,991.97</text>
+    <text x="54" y="269" font-size="28" fill="#f3f6ff">Original</text>
+    <text x="54" y="334" font-size="28" fill="#f3f6ff">Pair scale 0.5</text>
+    <text x="54" y="399" font-size="28" font-weight="bold" fill="#70f5d6">All three flags</text>
+    <text x="54" y="486" font-size="25" fill="#b2c5dc">Gains relative to the original settings. Answers and reasoning matched in every run.</text>
+  </g>
+</svg>

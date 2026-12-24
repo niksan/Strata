@@ -55,11 +55,13 @@ Peak VRAM is the highest device-wide `memory.used` reading during the entire ser
 
 ### How prefill slows down
 
-![Throughput from the start and in each interval of the 1M request](../media/muse-prefill-en.svg)
+![Prefill over 1,032,176 tokens. Left, cumulative average. Right, speed per block. IQ3_S averaged 876.42 tok/s and packed INT4 averaged 346.11 tok/s.](../media/muse-prefill-en.svg)
 
-Reading the first 32,768 tokens took 19.32 seconds. Reading the same number from 983,040 to 1,015,808 took 166.66 seconds. Near the end of the prompt, each new block attends to almost a million previous tokens in the global attention layers. The prefill width stayed at 256 throughout.
+The left panel shows the average since the start of the prompt. The right panel shows the rate for each interval. The solid line tracks [packed INT4](prefill-1m.csv) and the dashed line tracks [IQ3_S](iq3-s-1m-prefill.csv). The runs used different reasoning, control vector and cache settings.
 
-The green line shows the running average. The dashed line shows throughput between consecutive progress readings. The runner reports elapsed time every 128 prefill blocks. The last point uses the final `pp_s` reading and includes the end of prefill. The final interval covers 16,368 tokens.
+With packed INT4, the first 32,768 tokens took 19.32 seconds and the last full interval of the same size took 166.66 seconds. With IQ3_S those intervals took 15.56 and 54.87 seconds respectively. Near the end of prefill, each new block attends to almost a million previous tokens in the global attention layers.
+
+The engine logged elapsed time every 128 blocks of 256 tokens. Each interval rate uses the difference between adjacent timestamps. The last interval covers 16,368 tokens and ends at the final `pp_s` reading.
 
 ### Short requests on the same servers
 
