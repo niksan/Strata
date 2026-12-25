@@ -88,6 +88,7 @@ void topology(){
 
 constexpr int qwidth=32*128,kwidth=2*128;
 struct Geometry {
+    bool fast=false;
     Buffer<B> q{16*qwidth},gate{16*qwidth},key{16*kwidth},value{16*kwidth},out{16*qwidth};
     Buffer<KVBlock> kv{2*8256/32};
     Buffer<Mean> partial{16*32*40};
@@ -110,7 +111,7 @@ struct Geometry {
         pos.set(at);
         Attention a{kv.p,pos.p,error.p,32,8256,split,global};
         a.tree=plan;
-        attention8(a,rows,q.p,key.p,value.p,gate.p,compute?out.p:nullptr,partial.p,16*32*40,nullptr);
+        attention8(a,rows,q.p,key.p,value.p,gate.p,compute?out.p:nullptr,partial.p,16*32*40,nullptr,{},fast);
     }
     void compare(int at,bool global,int split){
         auto h=std::make_unique<DraftTree>();
@@ -169,10 +170,13 @@ struct Geometry {
 int main()try{
     topology();
     Geometry g;
-    for(int pos:{0,17,31,49,63,255,2047,2050,2559,4095,8191}){
-        g.compare(pos,false,256);
-        g.compare(pos,true,4096);
+    for(bool fast:{false,true}){
+        g.fast=fast;
+        for(int pos:{0,17,31,49,63,64,65,255,2047,2050,2559,4095,4096,8191}){
+            g.compare(pos,false,256);
+            g.compare(pos,true,4096);
+        }
     }
-    std::puts("Tree paths, stopping, and 352 attention rows match the linear reference");
+    std::puts("Both tree kernels match the linear reference, including KV compaction");
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}

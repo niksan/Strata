@@ -35,6 +35,8 @@ Each rank has its own copy. Pass `--gpu-embed` to store them on the GPU.
 | `--no-draft` | Run the target alone in server mode. |
 | `--draft-pair-scale S` | Experimental CUDA stdio option. Scale the pair score in DFlash-2 proposal ranking from 0 to 1 (default 1). Requires a draft. |
 | `--draft-tree` | Experimental CUDA stdio tree verification with DFlash-2. |
+| `--fast-tree-attention` | Experimental CUDA tree attention with a separate path for shared history. Includes `--draft-tree`. |
+| `--adaptive-prefill` | Experimental CUDA scheduling of 512- and 256-row passes. Includes `--fast-prefill`. |
 | `--fast-prefill` | Experimental CUDA stdio prompt tail packing. |
 | `--serial-sampling` | Use single-token sampling when temperature is positive. Greedy requests still use the draft. |
 
@@ -238,9 +240,9 @@ from the engine directory.
 
 ### Tree verification and wide prompt tails
 
-Both flags are off by default. They require a single CUDA GPU, GGUF target
-and draft files, and INT8 KV. Leave out `--vram-budget`. The two options
-are independent of each other and of `--draft-pair-scale`.
+These options are off by default. They require a single CUDA GPU, GGUF target
+and draft files, and INT8 KV. Leave out `--vram-budget`. The tree and prefill
+options work independently of each other and of `--draft-pair-scale`.
 
 With `--draft-tree` a round has one anchor and 15 proposal slots. The
 drafter expands the highest-scoring paths using cumulative log probabilities
@@ -257,6 +259,22 @@ Causal attention isolates the padding and the draft cache accepts only the
 real rows. The runner keeps the previous path when space is tight, a
 checkpoint would be skipped, or a request has images. This mainly helps
 uneven prompt lengths and some follow-up requests.
+
+With `--fast-tree-attention`, the tree uses a specialized kernel for complete
+64-position tiles that precede every proposed token. The kernel reads those
+tiles directly from shared memory and checks ancestors only for tiles that
+can contain proposed tokens. It preserves the original masking, accumulator
+order and split boundaries. Look for `timings.fast_tree_attention` when tree
+verification runs.
+
+With `--adaptive-prefill`, the runner reserves a 512-row workspace at startup.
+This used about 73 MiB more GPU memory than the 256-row launcher setting on
+the tested RTX 3090 at 512K. The runner schedules 512-row passes for the bulk
+of a text prompt, then uses 256-row passes as needed to keep the tail short
+and preserve the existing cache checkpoints. When resuming at an unaligned
+checkpoint it falls back to 256 rows. Image requests use at most 256 rows.
+The response reports `timings.adaptive_prefill`, `timings.prefill` and the
+number of intermediate 256-row passes in `timings.prefill_half_blocks`.
 
 Run the GPU checks from `engine/src/glimmer15` after setup. The first
 three executables need no model files. The last two commands use the
@@ -275,6 +293,11 @@ for check in check_sampling check_reuse; do
     --draft-pair-scale 0.5 --draft-tree --fast-prefill
 done
 ```
+
+To test the two additional paths, replace `--draft-tree --fast-prefill`
+in the example with `--fast-tree-attention --adaptive-prefill`. To match the
+short sampling check in the main README, add `--repeats 1` to the
+`check_sampling.py` command only.
 
 The sampling check compares token IDs against serial decoding. The reuse
 check defaults to greedy decoding. Add `--temperature 1` to `check_reuse.py`

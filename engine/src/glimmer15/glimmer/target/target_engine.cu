@@ -94,7 +94,7 @@ void Engine::shadow(int m,cudaStream_t s,bool output,DraftTree* tree) {
         if(w.split8)
             attention8({w.keys[i],kv.pos,kv.error,c.heads,c.bucket,kv.global?w.split8:256,kv.global,w.packed&&kv.global,0,tree},
                        m,w.q,w.k,w.v,w.gate,stop?nullptr:w.x,reinterpret_cast<Mean*>(w.partial),w.cells,s,
-                       [&](const Means& p){return linear.gather(m,w,p,s);});
+                       [&](const Means& p){return linear.gather(m,w,p,s);},c.fast_tree_attention);
         else if(m>128)prefill_attention(kv,m,c.chunk,w,z,s);
         else{
             prepare(kv,m,w.q,w.k,w.v,s);

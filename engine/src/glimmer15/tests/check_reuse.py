@@ -32,9 +32,13 @@ def main():
     parser.add_argument("--draft-tree", action="store_true")
     parser.add_argument("--draft-pair-scale", type=float)
     parser.add_argument("--fast-prefill", action="store_true")
+    parser.add_argument("--adaptive-prefill", action="store_true")
+    parser.add_argument("--fast-tree-attention", action="store_true")
     parser.add_argument("--temperature", type=float, default=0, help="Positive values test sampled DFlash-2")
     parser.add_argument("--edit", action="store_true", help="Also edit an interior record and replace the document.")
     args = parser.parse_args()
+    args.draft_tree |= args.fast_tree_attention
+    args.fast_prefill |= args.adaptive_prefill
     if args.edit and args.length < 70000:
         parser.error("--edit needs at least 70000 tokens to test an interior checkpoint")
     class High(ChatFormat):
@@ -52,6 +56,10 @@ def main():
         cmd.append("--draft-tree")
     if args.fast_prefill:
         cmd.append("--fast-prefill")
+    if args.adaptive_prefill:
+        cmd.append("--adaptive-prefill")
+    if args.fast_tree_attention:
+        cmd.append("--fast-tree-attention")
     if args.draft_pair_scale is not None:
         cmd.extend(["--draft-pair-scale", str(args.draft_pair_scale)])
     if args.host_embed:
@@ -74,6 +82,8 @@ def main():
             if args.temperature:
                 assert out["sample_dflash"] and out["mode"] == "graph"
             assert bool(out.get("draft_tree")) == args.draft_tree
+            assert bool(out.get("fast_tree_attention")) == args.fast_tree_attention
+            assert bool(out.get("adaptive_prefill")) == args.adaptive_prefill
             cached = out["cached_tokens"]
             answer_ids = out.pop("ids")
             answer = fmt.decode(answer_ids)

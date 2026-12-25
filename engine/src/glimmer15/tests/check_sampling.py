@@ -20,6 +20,10 @@ def run(args, requests, serial):
            "--gguf", args.gguf, "--draft-gguf", args.draft_gguf, "--kv-type", "int8"]
     if not serial and args.fast_prefill:
         cmd.append("--fast-prefill")
+    if args.adaptive_prefill:
+        cmd.append("--adaptive-prefill")
+    if not serial and args.fast_tree_attention:
+        cmd.append("--fast-tree-attention")
     if not serial and args.draft_tree:
         cmd.append("--draft-tree")
     if serial:
@@ -36,6 +40,8 @@ def run(args, requests, serial):
                 assert reply["mode"] == ("serial" if serial else "graph")
                 assert bool(reply.get("sample_dflash")) == (not serial)
                 assert bool(reply.get("draft_tree")) == (args.draft_tree and not serial)
+                assert bool(reply.get("fast_tree_attention")) == (args.fast_tree_attention and not serial)
+                assert bool(reply.get("adaptive_prefill")) == args.adaptive_prefill
                 assert reply["cached_tokens"] == 0
                 return reply
             # Warm the kernels and sampling workspace, then time uncached prompts.
@@ -60,9 +66,13 @@ def main():
     parser.add_argument("--draft-gguf", type=Path, required=True)
     parser.add_argument("--draft-tree", action="store_true")
     parser.add_argument("--fast-prefill", action="store_true")
+    parser.add_argument("--adaptive-prefill", action="store_true")
+    parser.add_argument("--fast-tree-attention", action="store_true")
     parser.add_argument("--draft-pair-scale", type=float, help="Change only DFlash-2 proposals")
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
+    args.draft_tree |= args.fast_tree_attention
+    args.fast_prefill |= args.adaptive_prefill
     if args.draft_pair_scale is not None and not 0 <= args.draft_pair_scale <= 1:
         parser.error("--draft-pair-scale must be between 0 and 1")
     if args.repeats < 1:

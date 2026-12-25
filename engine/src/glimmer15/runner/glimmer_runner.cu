@@ -1041,7 +1041,7 @@ struct Session {
         require(dst.good()&&written==test.tokens,"teacher output size");
         cout<<name<<" "<<tag<<" rows="<<written<<std::endl;
     }
-    bool fast_prefill=false;
+    bool fast_prefill=false,adaptive_prefill=false;
     glimmer::PrefixIndex checkpoints;
     vector<int> previous;
     vector<uint16_t> previous_image;
@@ -1093,7 +1093,13 @@ struct Session {
         int suffix=p-cached;
         if(!extended||!cached)
             while(batch>128&&suffix<batch)batch/=2;
-        int chunks=(suffix-1)/batch,last=suffix-chunks*batch;
+        const bool adaptive=adaptive_prefill && resident && !options->image_rows && !directed;
+        if(adaptive_prefill&&!adaptive)batch=std::min(batch,256);
+        const auto plan=glimmer::PrefillPlan::make(suffix,batch,adaptive,cached,extended&&retain);
+        batch=plan.width;
+        int chunks=plan.chunks,last=plan.last;
+        const int bulk=chunks+plan.halves;
+        const int checkpoint_width=adaptive?std::min(batch,256):batch;
         // Pack a short ragged tail into one causal 128-row block. Never
         // overwrite a live draft-ring slot by speculatively padding it.
         int pad=batch>128&&last>64&&last<128&&p+128-last<=std::min(d::W,ranks[0]->allocation)
@@ -1210,24 +1216,29 @@ struct Session {
             checkpoints.note(slot,end);
         };
         // Preserve the live prefix before a short follow-up overwrites it.
-        if(extended&&retain&&restore_slot==glimmer::PrefixIndex::direct&&p-cached<batch+128)
+        if(extended&&retain&&restore_slot==glimmer::PrefixIndex::direct&&p-cached<checkpoint_width+128)
             checkpoint(0,cached);
-        for(int i=0;i<chunks+tail;i++){
-            int need=cached+std::min(i+1,chunks)*batch+std::max(0,i+1-chunks)*16;
+        int processed=cached;
+        for(int i=0;i<bulk+tail;i++){
+            const int width=i<chunks?batch:i<bulk?256:16;
+            int need=processed+width;
             if(grow&&need>reach){
                 reach=level(need);
                 sync();
                 each([&](Rank& r){capture_prompt(r,i);});
             }
-            const bool skip=i<early&&(!prune||checkpoints.skip_draft(need,p,batch,d::W,retain));
+            const bool skip=i<chunks&&i<early&&(!prune||checkpoints.skip_draft(need,p,batch,d::W,retain));
             if(skip)draft_skipped+=batch;
-            each([&](Rank& r){CU((skip?r.early:i<chunks?r.pre:r.tail)->replay(r.stream));});
+            each([&](Rank& r){
+                if(i>=chunks&&i<bulk)r.prefill(256,false,true);
+                else CU((skip?r.early:i<chunks?r.pre:r.tail)->replay(r.stream));
+            });
             capture_taps();
-            int end=cached+std::min(i+1,chunks)*batch+std::max(0,i+1-chunks)*16;
+            int end=processed=need;
             if(retain&&!extended&&end-saved==d::W)snapshot(end);
             if(retain&&extended){
-                const int slot=checkpoints.slot(end-(i<chunks?batch:16),end,p,batch);
-                if(slot>0||(slot==0&&i<chunks))checkpoint(slot,end);
+                const int slot=checkpoints.slot(end-width,end,p,checkpoint_width);
+                if(slot>0||(slot==0&&i<bulk))checkpoint(slot,end);
             }
             if(i==0||i%8==7){
                 sync();
@@ -1385,6 +1396,8 @@ struct Session {
         double sec=end-started;
         cout<<"{";
         if(!serial && ranks[0]->tree)cout<<"\"draft_tree\":true,";
+        if(!serial && ranks[0]->tree && ranks[0]->cfg.fast_tree_attention)cout<<"\"fast_tree_attention\":true,";
+        if(adaptive)cout<<"\"adaptive_prefill\":true,\"prefill_half_blocks\":"<<plan.halves<<",";
         if(wide_tail)cout<<"\"prefill_tail_rows\":"<<wide_tail<<",\"prefill_pad\":"<<pad<<",";
         if(!serial && ranks[0]->model.selector.pair_scale!=1.f)
             cout<<"\"draft_pair_scale\":"<<ranks[0]->model.selector.pair_scale<<",";
@@ -1450,6 +1463,7 @@ int main(int argc,char** argv){
         bool serve=false,no_draft=false,serial_sampling=false;
         float draft_pair_scale=1.f;
         bool pair_scale_set=false,fast_prefill=false,draft_tree=false;
+        bool adaptive_prefill=false,fast_tree_attention=false;
         double budget=0; // MiB for the whole process on each GPU
         int devices=1,capacity=12288;
         int pos=1;
@@ -1459,6 +1473,8 @@ int main(int argc,char** argv){
             else if(key=="--serial-sampling")serial_sampling=true;
             else if(key=="--fast-prefill")fast_prefill=true;
             else if(key=="--draft-tree")draft_tree=true;
+            else if(key=="--fast-tree-attention")fast_tree_attention=draft_tree=true;
+            else if(key=="--adaptive-prefill")adaptive_prefill=fast_prefill=true;
             else if(key=="--draft-pair-scale"){
                 require(++i<argc,"missing --draft-pair-scale value");
                 char* end=nullptr;
@@ -1501,7 +1517,8 @@ int main(int argc,char** argv){
         }
         require(!(fast_prefill||draft_tree)||(serve&&devices==1&&!gguf_path.empty()&&!draft_path.empty()&&!no_draft
                 &&setting("GLIMMER_KV","int8")=="int8"&&!budget),
-                string(draft_tree?"--draft-tree":"--fast-prefill")+
+                string(fast_tree_attention?"--fast-tree-attention":adaptive_prefill?"--adaptive-prefill":
+                       draft_tree?"--draft-tree":"--fast-prefill")+
                 " requires CUDA stdio, one GPU, GGUF target and draft, INT8 KV and no VRAM budget");
         require(!pair_scale_set||serve,"--draft-pair-scale requires --serve-stdio");
         require(!pair_scale_set||!no_draft,"--draft-pair-scale requires a draft");
@@ -1509,7 +1526,7 @@ int main(int argc,char** argv){
         control.load(path,scale,layers);
         if(serve?argc!=2:(argc!=3&&argc!=8)){
             cerr<<"glimmer_runner MODEL_ROOT PLAN.txt | MODEL_ROOT 1|2|4|hybrid serial|graph|eager a8|mix|qad|a16 fp32|bf16 TOKENS IDS.json\n"
-                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed] [--serial-sampling] [--draft-pair-scale S] [--fast-prefill] [--draft-tree]\n"
+                <<"glimmer_runner MODEL_ROOT --serve-stdio [--gpus 1|2|4] [--capacity N] [--host-embed] [--serial-sampling] [--draft-pair-scale S] [--fast-prefill] [--adaptive-prefill] [--draft-tree] [--fast-tree-attention]\n"
                 <<"GGUF: --gguf FILE [--draft-gguf FILE | --no-draft] [--max-ctx N] [--kv-type q4|int8|auto] [--vram-budget 12G]\n"
                 <<"Options: [--cvec FILE.gguf] [--cvec-scale S] [--cvec-layers FIRST:LAST]\n";
             return 2;
@@ -1565,7 +1582,10 @@ int main(int argc,char** argv){
                        serve&&devices==1&&!no_draft&&!serial_sampling);
 #endif
         if(serve){
+            if(adaptive_prefill)setenv("GLIMMER_PREFILL","512",1);
             Session session(devices,false,wt,dr,capacity);
+            session.adaptive_prefill=adaptive_prefill;
+            session.ranks[0]->cfg.fast_tree_attention=fast_tree_attention;
             session.fast_prefill=fast_prefill;
             if(draft_tree)session.ranks[0]->enable_tree();
             for(auto& rank:session.ranks)rank->model.selector.pair_scale=draft_pair_scale;

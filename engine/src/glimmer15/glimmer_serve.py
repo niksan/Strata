@@ -86,6 +86,10 @@ class Runner:
             cmd.append("--draft-tree")
         if getattr(args, "fast_prefill", False):
             cmd.append("--fast-prefill")
+        if getattr(args, "fast_tree_attention", False):
+            cmd.append("--fast-tree-attention")
+        if getattr(args, "adaptive_prefill", False):
+            cmd.append("--adaptive-prefill")
         if getattr(args, "serial_sampling", False):
             cmd.append("--serial-sampling")
         for flag in ("cvec", "cvec_scale", "cvec_layers", "gguf", "draft_gguf", "kv_type", "vram_budget",
@@ -363,6 +367,10 @@ def main():
                             help="Experimental DFlash-2 tree verification, one CUDA GPU and INT8 KV")
         parser.add_argument("--fast-prefill", action="store_true",
                             help="Experimental wide GGUF prompt tails, one CUDA GPU and INT8 KV")
+        parser.add_argument("--fast-tree-attention", action="store_true",
+                            help="Experimental shared-history attention, includes --draft-tree")
+        parser.add_argument("--adaptive-prefill", action="store_true",
+                            help="Experimental 512/256-row GGUF prefill, includes --fast-prefill and uses extra VRAM")
         parser.add_argument("--draft-pair-scale", type=float,
                             help="Experimental DFlash-2 token-pair score weight, 0 to 1 (default 1)")
     parser.add_argument("--serial-sampling", action="store_true",

@@ -69,6 +69,34 @@ int main() try {
        PrefixIndex::tail_width(32769,129,256,524288,false)!=256 ||
        PrefixIndex::tail_width(524271,170,256,524288,true)!=0)
         throw std::runtime_error("incorrect prefill tail selection");
+    // An adaptive run may coalesce pairs of 256-row passes, but must
+    // preserve every periodic and final rollback point of the old schedule.
+    for(int cached:{0,32768,32801,65536}) for(int length=1;length<=68000;length+=13){
+        const int end=cached+length;
+        auto plan=glimmer::PrefillPlan::make(length,512,true,cached,true);
+        if(plan.last<=0||plan.last>plan.width||plan.halves<0||plan.halves>2||
+           plan.chunks*plan.width+256*plan.halves+plan.last!=length)
+            throw std::runtime_error("invalid adaptive prefill plan");
+        auto checkpoints=[&](auto schedule){
+            PrefixIndex x;
+            int pos=cached;
+            for(int i=0;i<schedule.chunks+schedule.halves;i++){
+                int width=i<schedule.chunks?schedule.width:256;
+                int slot=x.slot(pos,pos+width,end,256);
+                if(slot>=0)x.note(slot,pos+width);
+                pos+=width;
+            }
+            return x.ends;
+        };
+        auto ref=glimmer::PrefillPlan::make(length,256,false,cached,true);
+        if(checkpoints(plan)!=checkpoints(ref))throw std::runtime_error("changed rollback point");
+    }
+    for(int length:{512,640,768,795,825,960,1024,8191,16384,507888}){
+        auto plan=glimmer::PrefillPlan::make(length,512,true,0,false);
+        if(plan.width!=512 || plan.chunks!=((length-1)/512) ||
+           (plan.last>256 && plan.last!=512))
+            throw std::runtime_error("slow adaptive tail");
+    }
     int snapshots=0;
     for(int p=0;p+256<1048576;p+=256){
         int slot=index.slot(p,p+256,1048576,256);

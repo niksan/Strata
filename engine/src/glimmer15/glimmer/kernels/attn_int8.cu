@@ -237,7 +237,7 @@ D void unpack(const KVPacked* in,KVBlock* out){
 // product of probability and value scale of the query. Warps without queries
 // only help to expand 4-bit blocks.
 constexpr int tile=64,crowd=8;
-template<bool Packed,bool Branch=false> __global__ __launch_bounds__(32*crowd,Branch?1:2) void attend(Attention a,int rows,const Query* q,Mean* out,int stride){
+template<bool Packed,bool Branch=false,bool Fast=false> __global__ __launch_bounds__(32*crowd,Branch?1:2) void attend(Attention a,int rows,const Query* q,Mean* out,int stride){
     using Block=std::conditional_t<Packed,KVPacked,KVBlock>;
     __shared__ __align__(16) KVBlock stage[Packed?1:2][2];
     __shared__ __align__(16) KVPacked compact[Packed?2:1];
@@ -321,94 +321,103 @@ template<bool Packed,bool Branch=false> __global__ __launch_bounds__(32*crowd,Br
             __syncthreads();
         }
         if(idle){__syncthreads();continue;}
-        // For each warp the 16 queries all belong to one node.
-        auto block=[&](int b)->const KVBlock&{
-            if constexpr(Branch){
-                int relative=at/32+b-pos/32;
-                if(unsigned(relative)<2u)return a.tree->view[node][g][relative];
-            }
-            return stage[k][b];
-        };
-        // Scores of keys 2t and 2t+1 of every eight.
-        #pragma unroll
-        for(int j=0;j<3;j++)query[1+j]=codes[warp][j][l];
-        float u[8][4],peak[2]={};
-        #pragma unroll
-        for(int o=0;o<8;o++){
-            auto& b=block(o/4);
-            int key=o%4*8;
-            uint4 x=*reinterpret_cast<const uint4*>(b.k[key]+even);
-            uint4 y=*reinterpret_cast<const uint4*>(b.k[key]+odd);
-            int d[4];
-            imma(d,query[0],x.x,x.y,true);imma(d,query[1],x.z,x.w,false);
-            imma(d,query[2],y.x,y.y,false);imma(d,query[3],y.z,y.w,false);
-            float4 s=*reinterpret_cast<const float4*>(b.scale[key/2+t]);
+        // A complete tile before pos is identical for all branches. A
+        // separate instantiation lets the compiler use shared-memory loads
+        // throughout that tile. Keep the same mask and accumulation order.
+        auto apply=[&](auto branch){
+            // For each warp the 16 queries all belong to one node.
+            auto block=[&](int b)->const KVBlock&{
+                if constexpr(decltype(branch)::value){
+                    int relative=at/32+b-pos/32;
+                    if(unsigned(relative)<2u)return a.tree->view[node][g][relative];
+                }
+                return stage[k][b];
+            };
+            // Scores of keys 2t and 2t+1 of every eight.
             #pragma unroll
-            for(int z=0;z<4;z++)u[o][z]=fmaf(float(d[z])*(z%2?s.y:s.x),scale[z/2],z%2?s.w:s.z);
-        }
-        // Future keys, and those that left the window of a row.
-        if(at+tile>pos+from+1||(!a.global&&at<=pos+last-window)){
-            U past[2],reach=a.global?1u<<31:window;
+            for(int j=0;j<3;j++)query[1+j]=codes[warp][j][l];
+            float u[8][4],peak[2]={};
             #pragma unroll
-            for(int i=0;i<2;i++)past[i]=pos+(Branch?depth:(max(index(i),0)>>row))-at-2*t;
-            #pragma unroll
-            for(int o=0;o<8;o++)
+            for(int o=0;o<8;o++){
+                auto& b=block(o/4);
+                int key=o%4*8;
+                uint4 x=*reinterpret_cast<const uint4*>(b.k[key]+even);
+                uint4 y=*reinterpret_cast<const uint4*>(b.k[key]+odd);
+                int d[4];
+                imma(d,query[0],x.x,x.y,true);imma(d,query[1],x.z,x.w,false);
+                imma(d,query[2],y.x,y.y,false);imma(d,query[3],y.z,y.w,false);
+                float4 s=*reinterpret_cast<const float4*>(b.scale[key/2+t]);
                 #pragma unroll
-                for(int z=0;z<4;z++)if(past[z/2]-(o*8+z%2)>=reach)u[o][z]=-1e30f;
-        }
-        // Queries and keys are normalized, so the exponentials fit a float.
-        float2 sum=masses[warp][l];
-        float mass[2]={sum.x,sum.y};
-        #pragma unroll
-        for(int o=0;o<8;o++){
-            float2 v=*reinterpret_cast<const float2*>(block(o/4).inverse+o%4*8+2*t);
-            #pragma unroll
-            for(int z=0;z<4;z++){
-                float w=u[o][z]=exp2(u[o][z]);
-                mass[z/2]=fmaf(w,z%2?v.y:v.x,mass[z/2]);
-                peak[z/2]=fmaxf(peak[z/2],w);
+                for(int z=0;z<4;z++)u[o][z]=fmaf(float(d[z])*(z%2?s.y:s.x),scale[z/2],z%2?s.w:s.z);
             }
-        }
-        masses[warp][l]={mass[0],mass[1]};
-        float factor[2];
-        uint4 p[2];
-        #pragma unroll
-        for(int i=0;i<2;i++){
-            peak[i]=fmaxf(peak[i],__shfl_xor_sync(~0u,peak[i],1));
-            peak[i]=fmaxf(peak[i],__shfl_xor_sync(~0u,peak[i],2));
-            // Zero if the tile is masked. It then leaves the sums as they are,
-            // so rows of different launches may skip it or not.
-            factor[i]=peak[i]*(1.f/255);
-            total[i]+=factor[i];
-            float inv=rcp(factor[i]);
-            // The low byte of the sum is the rounded code.
+            // Future keys, and those that left the window of a row.
+            if(at+tile>pos+from+1||(!a.global&&at<=pos+last-window)){
+                U past[2],reach=a.global?1u<<31:window;
+                #pragma unroll
+                for(int i=0;i<2;i++)past[i]=pos+(Branch?depth:(max(index(i),0)>>row))-at-2*t;
+                #pragma unroll
+                for(int o=0;o<8;o++)
+                    #pragma unroll
+                    for(int z=0;z<4;z++)if(past[z/2]-(o*8+z%2)>=reach)u[o][z]=-1e30f;
+            }
+            // Queries and keys are normalized, so the exponentials fit a float.
+            float2 sum=masses[warp][l];
+            float mass[2]={sum.x,sum.y};
             #pragma unroll
-            for(int o=0;o<16;o++)u[o/2][2*i+o%2]=fmaf(u[o/2][2*i+o%2],inv,offset);
-        }
-        #pragma unroll
-        for(int b=0;b<2;b++)
+            for(int o=0;o<8;o++){
+                float2 v=*reinterpret_cast<const float2*>(block(o/4).inverse+o%4*8+2*t);
+                #pragma unroll
+                for(int z=0;z<4;z++){
+                    float w=u[o][z]=exp2(u[o][z]);
+                    mass[z/2]=fmaf(w,z%2?v.y:v.x,mass[z/2]);
+                    peak[z/2]=fmaxf(peak[z/2],w);
+                }
+            }
+            masses[warp][l]={mass[0],mass[1]};
+            float factor[2];
+            uint4 p[2];
             #pragma unroll
             for(int i=0;i<2;i++){
-                U w[2];
+                peak[i]=fmaxf(peak[i],__shfl_xor_sync(~0u,peak[i],1));
+                peak[i]=fmaxf(peak[i],__shfl_xor_sync(~0u,peak[i],2));
+                // Zero if the tile is masked. It then leaves the sums as they are,
+                // so rows of different launches may skip it or not.
+                factor[i]=peak[i]*(1.f/255);
+                total[i]+=factor[i];
+                float inv=rcp(factor[i]);
+                // The low byte of the sum is the rounded code.
                 #pragma unroll
-                for(int j=0;j<2;j++){
-                    auto byte=[&](int o,int z){return __float_as_uint(u[4*b+2*j+o][2*i+z]);};
-                    w[j]=prmt(prmt(byte(0,0),byte(0,1),0x0040),prmt(byte(1,0),byte(1,1),0x0040),0x5410);
-                }
-                if(i){p[b].y=w[0];p[b].w=w[1];}else{p[b].x=w[0];p[b].z=w[1];}
+                for(int o=0;o<16;o++)u[o/2][2*i+o%2]=fmaf(u[o/2][2*i+o%2],inv,offset);
             }
-        #pragma unroll
-        for(int j=0;j<16;j+=2){
-            auto x=*reinterpret_cast<const uint4*>(block(0).v+l*16+256*j);
-            auto y=*reinterpret_cast<const uint4*>(block(1).v+l*16+256*j);
-            int d[2][4];
-            imma_u8(d[0],p[0],x.x,x.y,true);imma_u8(d[1],p[0],x.z,x.w,true);
-            imma_u8(d[0],p[1],y.x,y.y,false);imma_u8(d[1],p[1],y.z,y.w,false);
             #pragma unroll
-            for(int i=0;i<2;i++)
+            for(int b=0;b<2;b++)
                 #pragma unroll
-                for(int z=0;z<4;z++)acc[j+i][z]=fmaf(__int_as_float(d[i][z]),factor[z/2],acc[j+i][z]);
-        }
+                for(int i=0;i<2;i++){
+                    U w[2];
+                    #pragma unroll
+                    for(int j=0;j<2;j++){
+                        auto byte=[&](int o,int z){return __float_as_uint(u[4*b+2*j+o][2*i+z]);};
+                        w[j]=prmt(prmt(byte(0,0),byte(0,1),0x0040),prmt(byte(1,0),byte(1,1),0x0040),0x5410);
+                    }
+                    if(i){p[b].y=w[0];p[b].w=w[1];}else{p[b].x=w[0];p[b].z=w[1];}
+                }
+            #pragma unroll
+            for(int j=0;j<16;j+=2){
+                auto x=*reinterpret_cast<const uint4*>(block(0).v+l*16+256*j);
+                auto y=*reinterpret_cast<const uint4*>(block(1).v+l*16+256*j);
+                int d[2][4];
+                imma_u8(d[0],p[0],x.x,x.y,true);imma_u8(d[1],p[0],x.z,x.w,true);
+                imma_u8(d[0],p[1],y.x,y.y,false);imma_u8(d[1],p[1],y.z,y.w,false);
+                #pragma unroll
+                for(int i=0;i<2;i++)
+                    #pragma unroll
+                    for(int z=0;z<4;z++)acc[j+i][z]=fmaf(__int_as_float(d[i][z]),factor[z/2],acc[j+i][z]);
+            }
+        };
+        if constexpr(Branch&&Fast){
+            if(at+tile<=pos)apply(std::false_type{});
+            else apply(std::true_type{});
+        }else apply(std::bool_constant<Branch>{});
         __syncthreads();
     }
     float mass[2]={masses[warp][l].x,masses[warp][l].y};
@@ -454,7 +463,7 @@ void compact_tree_kv(TreeLayers layers,const DraftTree* tree,const int* pos,cons
     check(cudaGetLastError());
 }
 void attention8(Attention a,int rows,B* q,const B* k,const B* v,const B* gate,B* out,
-                Mean* p,int cells,cudaStream_t st,const Gather& gather_all){
+                Mean* p,int cells,cudaStream_t st,const Gather& gather_all,bool fast_tree){
     if(a.tree && (a.heads!=32 || rows!=16 || a.packed))
         throw std::invalid_argument("tree attention needs 16 rows and single-GPU INT8 KV");
     int vectors=rows*a.heads,count=rows*a.size();
@@ -470,7 +479,11 @@ void attention8(Attention a,int rows,B* q,const B* k,const B* v,const B* gate,B*
         dim3 grid(splits,a.groups(),teams);
         auto z=reinterpret_cast<const Query*>(q);
         if(a.packed)attend<true><<<grid,32*warps,0,st>>>(a,rows,z,to,stride);
-        else if(a.tree){
+        else if(a.tree&&fast_tree){
+            // Four nodes per CTA for both local and global layers.
+            grid.z=4;
+            attend<false,true,true><<<grid,128,0,st>>>(a,rows,z,to,stride);
+        }else if(a.tree){
             int lanes=a.global?4:8;
             grid.z=16/lanes;
             attend<false,true><<<grid,32*lanes,0,st>>>(a,rows,z,to,stride);

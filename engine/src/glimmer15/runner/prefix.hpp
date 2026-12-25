@@ -58,4 +58,29 @@ struct PrefixIndex {
         return prompt-end>=128 && prompt-end<128+batch ? 0 : -1;
     }
 };
+
+// Use 512 rows for bulk work, then revert to the 256-row schedule near
+// the end. Otherwise 257..511 remaining rows can take up to 31 launches
+// of the 16-row tail. Keep the final prompt checkpoint at the same offset.
+struct PrefillPlan {
+    int width,chunks,halves,last;
+    static PrefillPlan make(int length,int batch,bool adaptive,int cached,bool checkpoints){
+        if(adaptive && batch==512 && checkpoints && cached%512)batch=256;
+        int chunks=(length-1)/batch;
+        int last=length-chunks*batch,halves=0;
+        if(adaptive && batch==512){
+            if(last>256 && (last<512 || checkpoints)){
+                halves=1;
+                last-=256;
+            }
+            // The checkpoint before a short final question lands in the
+            // middle of the preceding full block. Keep those passes separate.
+            if(checkpoints && !halves && last<128 && chunks>0){
+                --chunks;
+                halves=2;
+            }
+        }
+        return {batch,chunks,halves,last};
+    }
+};
 }

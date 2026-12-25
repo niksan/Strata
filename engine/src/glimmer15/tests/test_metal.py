@@ -149,11 +149,14 @@ class MetalTest(unittest.TestCase):
         proc.stdin.close.assert_called_once()
 
     def test_cuda_experiments_are_opt_in(self):
-        for flag in ("--fast-prefill", "--draft-tree"):
+        for flag in ("--fast-prefill", "--draft-tree", "--adaptive-prefill", "--fast-tree-attention"):
             self.assertNotIn(flag, server.Runner.cuda_command(self.args))
         self.args.fast_prefill = self.args.draft_tree = True
+        self.args.adaptive_prefill = self.args.fast_tree_attention = True
         cmd = server.Runner.cuda_command(self.args)
         self.assertIn("--draft-tree", cmd)
+        self.assertIn("--adaptive-prefill", cmd)
+        self.assertIn("--fast-tree-attention", cmd)
         self.assertIn("--fast-prefill", cmd)
 
     def test_cuda_forwards_zero_pair_scale(self):

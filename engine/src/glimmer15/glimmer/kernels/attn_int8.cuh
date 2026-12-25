@@ -71,5 +71,5 @@ using Gather=std::function<bool(const Means&)>;
 // split decides how sums round, so it must not change while the cache is in
 // use.
 void attention8(Attention,int rows,B* q,const B* k,const B* v,const B* gate,B* out,
-                Mean*,int cells,cudaStream_t,const Gather& =nullptr);
+                Mean*,int cells,cudaStream_t,const Gather& =nullptr,bool fast_tree=false);
 }
