@@ -1,12 +1,14 @@
 **English** · [Русский](README.ru.md)
 
-![Muse Glimmer 1.5 30B on one RTX 3090. With IQ3_S, a 512K window and all three flags, niksan/Strata reached 191.85 tok/s, 129.66% faster than official Strata 0.2.38. All 40 coding tasks passed.](docs/media/muse-3090.svg)
+![Muse Glimmer 1.5 30B on one RTX 3090. With IQ3_S and a 512K window, niksan/Strata decoded 207.93 tok/s, 71.07% faster than official Strata 0.2.42. All 40 coding tasks passed.](docs/media/muse-3090.svg?v=20261225-20793)
 
 # Muse Glimmer 1.5 30B on one RTX 3090
 
-[Three experimental CUDA flags and the 40-task benchmark](#experimental-muse-optimizations-on-cuda)
+[Benchmark results and CUDA flags](#experimental-muse-optimizations-on-cuda)
 
-Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. One build offers three context presets, all with a prefill width of 256. In a [single-card IQ3_S retrieval test](docs/muse-3090/README.md), Muse found all five random codes in a document with **1,032,176 input tokens**. Each changed question reused 1,031,936 tokens.
+Run Muse locally with packed INT4 or GSQ-RCO IQ3_S weights and DFlash‑2. On one RTX 3090, the optimized IQ3_S configuration passed **40/40 coding tasks** and averaged **207.93 tok/s at decode** and **2,171.16 tok/s at prefill** with a 512K window. With [507,888 input tokens](#prefill-and-cache-reuse-at-512k), prefill averaged **1,357.48 tok/s**.
+
+The CUDA launcher uses 256-row prefill blocks by default. In a separate [1M retrieval test](docs/muse-3090/README.md), Muse found all five codes in a document with **1,032,176 input tokens**. Each new question reused 1,031,936 tokens.
 
 **On Apple Silicon**, see the [experimental macOS instructions](#macos). The table and benchmarks below apply to CUDA.
 
@@ -129,57 +131,82 @@ API requests override individual settings. With a positive temperature, look for
 
 The launcher defaults to `xhigh` and an output budget of 16,384 tokens including reasoning. Use `--reasoning-effort high --max-tokens 0` to select high and let the response use the rest of the window, less 16 slots. A client can still specify a smaller budget. Both chat and the API report prefill and generation speed. In API responses, `timings.prefill_tok_s` counts newly processed input tokens and `timings.tok_s` excludes the first output token.
 
-#### Experimental Muse optimizations on CUDA
+### Experimental Muse optimizations on CUDA
 
-For a single GPU with a GGUF target, GGUF draft and INT8 KV cache, try the options below. Set `GGUF` to the directory containing both files. The tokenizer still comes from the model directory.
+This is the configuration tested on a single 24 GB RTX 3090. Set `GGUF` to the directory containing both files. The tokenizer still comes from the model directory.
 
 ```bash
 ./muse.sh serve 512k --reasoning-effort high --max-tokens 0 \
   --gguf "$GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf" \
   --draft-gguf "$GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" \
-  --kv-type int8 --draft-pair-scale 0.5 --draft-tree --fast-prefill
+  --kv-type int8 --draft-pair-scale 0.5 --fast-tree-attention --adaptive-prefill
 ```
 
-- `--draft-pair-scale 0.5` halves the weight DFlash‑2 gives to adjacent token pairs. The default weight is 1.
-- `--draft-tree` verifies multiple possible continuations in one round. The cache keeps the path selected by Muse. Look for `timings.draft_tree` in the API response.
-- `--fast-prefill` combines short passes at the end of a text prompt. When the optimization applies, `timings.prefill_tail_rows` reports the block width and `timings.prefill_pad` counts temporary padding rows. These rows do not consume context slots.
+- `--draft-pair-scale 0.5` halves the weight DFlash‑2 gives to adjacent token pairs when ranking proposals. The default weight is 1.
+- `--fast-tree-attention` includes `--draft-tree`. Muse verifies several continuations in one round. The kernel handles the history shared by all branches separately and keeps only the path Muse selects.
+- `--adaptive-prefill` includes `--fast-prefill`. It reads text in 512-row blocks where possible and uses smaller blocks near the end to preserve cache checkpoints. At 512K this used about **73 MiB** more VRAM than the 256-row setting.
 
-All three options are opt-in. The launcher never enables them based on the GPU name. We measured them on one RTX 3090. On other GPUs, start without these flags and try one at a time. Compare `timings.tau`, `timings.tok_s` and `timings.prefill_tok_s` with the same prompt and seed. Speed varies by request. [Token and cache checks](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails).
+All options are off by default. The two new flags require one CUDA GPU, GGUF target and draft files, INT8 KV and no `--vram-budget`. You can enable either one independently. On other GPUs, try one flag at a time with the same prompt and seed. Check `timings.fast_tree_attention` and `timings.adaptive_prefill` in the API response. [Runner details and GPU checks](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails)
 
-On **40 coding tasks**, this fork with all three flags ran **129.66% faster at decode** and **70.84% faster at prefill** than **official Strata 0.2.38**. All three builds passed every task.
+#### 40 coding tasks
 
-![Decode and prefill in tok/s on one RTX 3090. Official Strata 0.2.38 reached 83.54 and 1,166.02. The fork reached 145.40 and 1,722.55 without the three flags, and 191.85 and 1,991.97 with them.](docs/media/muse-coding-en.svg)
+With the command above, niksan/Strata was **71.07% faster at decode** and **64.68% faster at prefill** than [official Strata 0.2.42](https://github.com/Niko1221/Strata/releases/tag/v0.2.42). The 512K setting is the window size. The coding prompts used 620–1,143 tokens.
+
+![Decode and prefill on one RTX 3090, in tok/s. Official Strata 0.2.42 reached 121.54 and 1,318.37. The previous build reached 191.85 and 1,991.97. The optimized fork reached 207.93 and 2,171.16. All three passed 40/40 tasks.](docs/media/muse-coding-en.svg?v=20261225-20793)
 
 <details>
-<summary>Results and method · gains vs. official Strata 0.2.38</summary>
+<summary>Measurements and method · gains relative to official Strata 0.2.42</summary>
 
-| Build | Decode, tok/s | Prefill, tok/s | Output tokens | Passed |
+| Build | Decode, tok/s | Prefill, tok/s | Total response time | Passed |
 |---|---:|---:|---:|---:|
-| Official Strata 0.2.38 | 83.54 | 1,166.02 | 248,625 | 40/40 |
-| niksan/Strata without the three flags | 145.40 (+74.05%) | 1,722.55 (+47.73%) | 270,161 | 40/40 |
-| niksan/Strata with all three flags | **191.85 (+129.66%)** | **1,991.97 (+70.84%)** | 270,161 | 40/40 |
+| Official Strata 0.2.42 | 121.54 | 1,318.37 | 37 min 09 s | 40/40 |
+| niksan/Strata [24d922c2](https://github.com/niksan/Strata/tree/24d922c2428e134f17bbe7e110ee17f02d293681) | 191.85 (+57.84%) | 1,991.97 (+51.09%) | 23 min 45 s | 40/40 |
+| **niksan/Strata optimized** | **207.93 (+71.07%)** | **2,171.16 (+64.68%)** | **21 min 55 s** | **40/40** |
 
-Each build received the same 40 prompts on one RTX 3090 with IQ3_S weights, a Q4_K DFlash‑2 draft, a 512K window, one client, high reasoning, temperature 1, top‑p 0.95, top‑k 64 and seed 42. Prompt reuse was off. The official build selected `Q4_1` for global KV automatically. Both fork runs used INT8 KV. Prompt lengths after formatting were 620–1,132 tokens on official Strata and 631–1,143 on the fork.
+We sent the same 40 prompts to each build on one RTX 3090 with IQ3_S weights, a Q4_K DFlash‑2 draft, a 512K window, one client, high reasoning, temperature 1.0, top‑p 0.95, top‑k 64 and seed 42. Every request started with zero cached tokens and no separate output limit. Official Strata selected `Q4_1` for global KV. Both fork runs used INT8 KV. Prompt lengths after formatting were 620–1,132 tokens on official Strata and 631–1,143 on the fork.
 
-We used archived results for the first two rows. Answer text and reasoning matched across the two fork runs. Official Strata produced different text. Every solution passed the tests under 16 Python hash seeds.
+The first two rows use results recorded earlier on the same card. The previous fork used `--draft-pair-scale 0.5 --draft-tree --fast-prefill`. Both fork runs produced identical answers and reasoning, with 270,161 output tokens and 54,875 DFlash‑2 rounds each. Official Strata generated 267,897 tokens. Each solution passed the tests under 16 different Python hash seeds.
 
-For each stage we divided total tokens by total time, using each engine’s counters. Official Strata counts the first output token in decode. The fork excludes it. Gains use unrounded rates and official Strata 0.2.38 as the baseline. [Token counts and timings (CSV)](docs/muse-3090/coding-40.csv)
+For each stage we divided total tokens by total time. Official Strata counts the first output token in decode. The fork excludes it. Gains use unrounded rates. Total response time is the sum of client request times, excluding model loading and grading.
+
+**Same-build check.** To isolate the effect of the two new flags, we also ran four full tasks twice on the same binary. Decode went from 201.65 to 207.30 tok/s and prefill from 2,016.08 to 2,074.78 tok/s. All 22,434 output token IDs matched. GPU clocks and other run conditions also affect the difference between the two 40-task runs.
+
+[Aggregate counters (CSV)](docs/muse-3090/coding-40.csv) · [Per-task measurements (CSV)](docs/muse-3090/coding-40-tasks.csv)
 
 </details>
 
 <details>
-<summary>DFlash‑2 check within niksan/Strata · two short prompts</summary>
+<summary>DFlash‑2 and serial sampling · two short prompts</summary>
 
-One RTX 3090, IQ3_S, Q4_K draft, INT8 KV, 512K window, high reasoning, `top_p=0.95`, `top_k=64`, seed 42. Each number is the median decode rate of three uncached requests after warmup. For the serial column we ran the fork with `--serial-sampling`. All output token IDs matched across the six runs per prompt.
+On the same RTX 3090, we warmed up each mode and measured one uncached request per prompt with the settings above. Serial sampling and DFlash‑2 produced identical token IDs on both prompts.
 
 | Prompt | Output tokens | Serial, tok/s | DFlash‑2, tok/s |
 |---|---:|---:|---:|
-| Count from 1 to 50 | 604 | 51.7 | 291.7 |
-| Python function | 826 | 51.6 | 141.6 |
+| Count from 1 to 50 | 604 | 54.53 | 366.81 |
+| Python function | 826 | 54.24 | 209.18 |
 
-These are two short checks. Speed depends on how often the draft matches the target. [Reproduce the comparison](engine/src/glimmer15/runner/README.md#how-single-gpu-sampling-works).
+Speed varies with the prompt. [Reproduce the check](engine/src/glimmer15/runner/README.md#tree-verification-and-wide-prompt-tails)
 
 </details>
+
+#### Prefill and cache reuse at 512K
+
+We asked Muse to find a key in the same long document, once per build with an empty cache. All three found it. The optimized fork read 507,888 tokens in **6 min 14 s**. Official Strata read the same text in **10 min 18 s**. The chat templates account for the 11-token difference.
+
+![Cold prefill near 512K. Official Strata 0.2.42 read 821.16 tok/s, the previous fork 1,257.10 tok/s and the optimized fork 1,357.48 tok/s.](docs/media/muse-window-en.svg?v=20261225-20793)
+
+We also measured **time to the first token** on three documents of about 131,000 tokens each. The table shows medians in seconds, including the first reasoning token. All three builds returned the correct key on all 12 requests.
+
+| Request | Official 0.2.42 | Fork 24d922c2 | Optimized fork |
+|---|---:|---:|---:|
+| Open a new document | 100.074 | 75.621 | **66.920** |
+| Continue the conversation | **0.543** | 0.582 | 0.546 |
+| Replace the final question | **0.362** | 0.530 | 0.492 |
+| Edit a record inside the document | 99.811 | 40.976 | **36.394** |
+
+When only the question changed, official Strata processed just 14 new tokens. After an edit inside the document it reread the entire input. The fork reused 32,768–65,536 tokens from checkpoints.
+
+[Cold prefill measurements (CSV)](docs/muse-3090/retrieval-512k.csv) · [Cache measurements (CSV)](docs/muse-3090/cache-512k.csv)
 
 ## Memory use on CUDA
 
@@ -195,9 +222,9 @@ Check `timings.cached_tokens` for the number of input tokens reused and `timings
 
 ## Measurements on one RTX 3090
 
-**IQ3_S at 1M with prompt reuse.** The first request with 1,032,176 input tokens took 19 min 43 s. Prefill averaged 876.42 tok/s. After changing only the question at the end, median time to the complete reply was 5.75 seconds. The model returned 5 of 5 random codes exactly. [All five requests and memory use](docs/muse-3090/README.md)
+**Earlier IQ3_S test at 1M with prompt reuse.** The first request with 1,032,176 input tokens took 19 min 43 s. Prefill averaged 876.42 tok/s. After changing only the question at the end, median time to the complete reply was 5.75 seconds. The model returned 5 of 5 random codes exactly. [All five requests and memory use](docs/muse-3090/README.md)
 
-These original packed INT4 measurements predate extended prompt reuse. Each row is one cold request to find a random key near the middle of a numbered list. The tests used `xhigh`, DFlash‑2, temperature 0, mapped input embeddings and the optional control vector from the model package. The launcher leaves the vector off by default.
+The packed INT4 measurements below predate extended prompt reuse. Each row is one cold request to find a random key near the middle of a numbered list. The tests used `xhigh`, DFlash‑2, temperature 0, mapped input embeddings and the optional control vector from the model package. The launcher leaves the vector off by default.
 
 | Preset | Input tokens | Prefill, tok/s | Decode, tok/s | Exact key |
 |---|---:|---:|---:|:---:|

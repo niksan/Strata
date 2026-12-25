@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="538" viewBox="0 0 1440 538" role="img" aria-labelledby="title description">
   <title id="title">niksan / Strata · Muse Glimmer 1.5 30B</title>
-  <desc id="description">С тремя экспериментальными флагами niksan/Strata выдал 191,85 ток/с на одной RTX 3090 с IQ3_S и окном 512К. Генерация на 129,66% быстрее официальной Strata 0.2.38 на тех же 40 задачах. Обе сборки решили все задачи.</desc>
+  <desc id="description">На одной RTX 3090 с IQ3_S и окном 512К форк niksan/Strata выдал 207,93 ток/с при генерации, на 71,07% быстрее официальной Strata 0.2.42. Обе сборки решили все 40 задач.</desc>
   <defs>
     <linearGradient id="wash" x1="0" x2="1" y1="0" y2="0.35">
       <stop stop-color="#0b1019"/><stop offset="0.58" stop-color="#101829"/><stop offset="1" stop-color="#112d39"/>
@@ -80,12 +80,12 @@
     </g>
     <rect x="0" y="324" width="1440" height="214" fill="#0e1624"/>
     <path d="M0 324H1440" stroke="#34485f" stroke-width="2" fill="none"/>
-    <text x="60" y="369" font-size="25" font-weight="bold" fill="#b2c5dc">DFlash-2 Tree  ·  IQ3_S  ·  окно 512К  ·  Экспериментальные флаги</text>
+    <text x="60" y="369" font-size="25" font-weight="bold" fill="#b2c5dc">IQ3_S  ·  DFlash-2  ·  окно 512К  ·  high  ·  температура 1,0</text>
     <path d="M478 397V504M969 397V504" stroke="#34485f" stroke-width="2" fill="none"/>
-    <text x="57" y="454" font-size="65" font-weight="bold" fill="#70f5d6" letter-spacing="-1.5">191,85<tspan font-size="33"> ток/с</tspan></text>
+    <text x="57" y="454" font-size="65" font-weight="bold" fill="#70f5d6" letter-spacing="-1.5">207,93<tspan font-size="33"> ток/с</tspan></text>
     <text x="61" y="499" font-size="27" fill="#b2c5dc">Генерация</text>
-    <text x="532" y="454" font-size="65" font-weight="bold" fill="#b9a3ff" letter-spacing="-1.5">+129,66%</text>
-    <text x="535" y="499" font-size="27" fill="#b2c5dc">к официальной Strata 0.2.38</text>
+    <text x="532" y="454" font-size="65" font-weight="bold" fill="#b9a3ff" letter-spacing="-1.5">+71,07%</text>
+    <text x="535" y="499" font-size="27" fill="#b2c5dc">к официальной Strata 0.2.42</text>
     <text x="1026" y="454" font-size="65" font-weight="bold" fill="#f3f6ff" letter-spacing="-1.5">40/40</text>
     <circle cx="1283" cy="431" r="21" fill="#123835" stroke="#70f5d6" stroke-width="2.5"/>
     <path d="M1273 431l7 7 14-15" stroke="#70f5d6" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>

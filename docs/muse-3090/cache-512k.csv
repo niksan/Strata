@@ -1,0 +1,37 @@
+engine,scenario,document,input_tokens,cached_tokens,first_token_s,wall_s,exact_key
+Official Strata 0.2.42,new_document,1,131336,138,100.0741,114.2286,1
+Official Strata 0.2.42,new_document,2,131488,0,99.4245,120.4417,1
+Official Strata 0.2.42,new_document,3,131343,0,100.298,122.2002,1
+niksan/Strata 24d922c2,new_document,1,131347,0,75.8782,81.3605,1
+niksan/Strata 24d922c2,new_document,2,131499,0,75.4022,85.1046,1
+niksan/Strata 24d922c2,new_document,3,131354,0,75.6212,84.523,1
+niksan/Strata optimized,new_document,1,131347,0,66.8114,71.5957,1
+niksan/Strata optimized,new_document,2,131499,0,66.9306,75.5448,1
+niksan/Strata optimized,new_document,3,131354,0,66.9201,74.7148,1
+Official Strata 0.2.42,follow_up,1,132745,132719,0.5387,4.6269,1
+Official Strata 0.2.42,follow_up,2,133160,133122,0.5434,9.15,1
+Official Strata 0.2.42,follow_up,3,133756,133729,0.5561,2.7775,1
+niksan/Strata 24d922c2,follow_up,1,131380,131072,0.5871,4.8675,1
+niksan/Strata 24d922c2,follow_up,2,131533,131328,0.4731,9.6413,1
+niksan/Strata 24d922c2,follow_up,3,131388,131072,0.5817,4.0863,1
+niksan/Strata optimized,follow_up,1,131380,131072,0.5584,4.2745,1
+niksan/Strata optimized,follow_up,2,131533,131328,0.4574,8.5588,1
+niksan/Strata optimized,follow_up,3,131388,131072,0.5463,3.6465,1
+Official Strata 0.2.42,changed_question,1,131336,131322,0.3616,9.1648,1
+Official Strata 0.2.42,changed_question,2,131488,131474,0.362,5.8206,1
+Official Strata 0.2.42,changed_question,3,131343,131329,0.3796,22.7943,1
+niksan/Strata 24d922c2,changed_question,1,131347,131072,0.5384,11.3955,1
+niksan/Strata 24d922c2,changed_question,2,131499,131328,0.4729,6.0254,1
+niksan/Strata 24d922c2,changed_question,3,131354,131072,0.5301,13.8221,1
+niksan/Strata optimized,changed_question,1,131347,131072,0.4915,9.9053,1
+niksan/Strata optimized,changed_question,2,131499,131328,0.4546,5.3755,1
+niksan/Strata optimized,changed_question,3,131354,131072,0.4933,12.1699,1
+Official Strata 0.2.42,edited_record,1,131336,0,99.8114,109.3729,1
+Official Strata 0.2.42,edited_record,2,131488,0,100.1456,112.0311,1
+Official Strata 0.2.42,edited_record,3,131343,0,99.8026,107.5795,1
+niksan/Strata 24d922c2,edited_record,1,131347,32768,58.8633,68.2253,1
+niksan/Strata 24d922c2,edited_record,2,131499,65536,40.5673,47.2487,1
+niksan/Strata 24d922c2,edited_record,3,131354,65536,40.976,47.1604,1
+niksan/Strata optimized,edited_record,1,131347,32768,52.158,60.3902,1
+niksan/Strata optimized,edited_record,2,131499,65536,36.394,42.3296,1
+niksan/Strata optimized,edited_record,3,131354,65536,36.3344,41.7634,1

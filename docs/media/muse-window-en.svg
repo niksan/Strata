@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="518" viewBox="0 0 1440 518" role="img" aria-labelledby="title description">
+  <title id="title">Prefill near the 512K limit</title>
+  <desc id="description">Official Strata 0.2.42 — 821.16 tok/s (10:18). niksan · 24d922c2 — 1,257.10 tok/s (6:44). niksan · optimized — 1,357.48 tok/s (6:14).</desc>
+  <rect x="0" y="0" width="1440" height="518" fill="#101825"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif">
+    <text x="54" y="69" font-size="39" font-weight="bold" fill="#f3f6ff">Prefill near the 512K limit</text>
+    <text x="1386" y="67" font-size="27" font-weight="bold" fill="#70f5d6" text-anchor="end">All three found the key</text>
+    <text x="55" y="119" font-size="26" fill="#b2c5dc">Muse Glimmer 1.5 30B  ·  RTX 3090  ·  IQ3_S  ·  512K window</text>
+    <path d="M54 155H1386M54 437H1386" stroke="#34485f" stroke-width="2" fill="none"/>
+    <text x="54" y="209" font-size="27" font-weight="bold" fill="#b2c5dc">Build</text>
+    <text x="450" y="209" font-size="27" font-weight="bold" fill="#f3f6ff">Prefill, tok/s</text>
+    <rect x="450" y="244" width="557" height="29" rx="5" fill="#233449"/>
+    <rect x="450" y="244" width="336.94" height="29" rx="5" fill="#b2c5dc"/>
+    <text x="1177" y="269" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">821.16</text>
+    <rect x="450" y="309" width="557" height="29" rx="5" fill="#233449"/>
+    <rect x="450" y="309" width="515.81" height="29" rx="5" fill="#b9a3ff"/>
+    <text x="1177" y="334" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">1,257.10</text>
+    <rect x="450" y="374" width="557" height="29" rx="5" fill="#233449"/>
+    <rect x="450" y="374" width="557.00" height="29" rx="5" fill="#70f5d6"/>
+    <text x="1177" y="399" font-size="28" font-weight="bold" fill="#70f5d6" text-anchor="end">1,357.48</text>
+    <text x="1386" y="209" font-size="26" font-weight="bold" fill="#b2c5dc" text-anchor="end">Time, m:ss</text>
+    <text x="1386" y="269" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">10:18</text>
+    <text x="1386" y="334" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">6:44</text>
+    <text x="1386" y="399" font-size="28" font-weight="bold" fill="#70f5d6" text-anchor="end">6:14</text>
+    <text x="54" y="269" font-size="26" fill="#f3f6ff">Official Strata 0.2.42</text>
+    <text x="54" y="334" font-size="26" fill="#f3f6ff">niksan · 24d922c2</text>
+    <text x="54" y="399" font-size="26" font-weight="bold" fill="#70f5d6">niksan · optimized</text>
+    <text x="54" y="486" font-size="25" fill="#b2c5dc">Same document  ·  507,877–507,888 input tokens  ·  one cold request per build</text>
+  </g>
+</svg>

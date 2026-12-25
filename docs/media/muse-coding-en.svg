@@ -1,36 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="518" viewBox="0 0 1440 518" role="img" aria-labelledby="title description">
   <title id="title">Speed on 40 coding tasks</title>
-  <desc id="description">Decode and prefill in tokens per second for Muse Glimmer 1.5 30B. Official Strata 0.2.38 reached 83.54 and 1,166.02. The fork reached 145.40 and 1,722.55 without the three flags, and 191.85 and 1,991.97 with all three.</desc>
+  <desc id="description">Decode / prefill in tokens per second. Official Strata 0.2.42 — 121.54 / 1,318.37. niksan · 24d922c2 — 191.85 / 1,991.97. niksan · optimized — 207.93 / 2,171.16.</desc>
   <rect x="0" y="0" width="1440" height="518" fill="#101825"/>
   <g font-family="DejaVu Sans, Arial, sans-serif">
     <text x="54" y="69" font-size="39" font-weight="bold" fill="#f3f6ff">Speed on 40 coding tasks</text>
-    <text x="1386" y="67" font-size="27" font-weight="bold" text-anchor="end" fill="#70f5d6">40/40 passed in every run</text>
+    <text x="1386" y="67" font-size="27" font-weight="bold" fill="#70f5d6" text-anchor="end">40/40 passed in every run</text>
     <text x="55" y="119" font-size="26" fill="#b2c5dc">Muse Glimmer 1.5 30B  ·  RTX 3090  ·  IQ3_S  ·  512K window</text>
     <path d="M54 155H1386M54 437H1386" stroke="#34485f" stroke-width="2" fill="none"/>
     <text x="54" y="209" font-size="27" font-weight="bold" fill="#b2c5dc">Build</text>
     <text x="450" y="209" font-size="27" font-weight="bold" fill="#f3f6ff">Decode, tok/s</text>
     <rect x="450" y="244" width="292" height="29" rx="5" fill="#233449"/>
-    <rect x="450" y="244" width="121.96" height="29" rx="5" fill="#b2c5dc"/>
-    <text x="867" y="269" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">83.54</text>
+    <rect x="450" y="244" width="170.68" height="29" rx="5" fill="#b2c5dc"/>
+    <text x="867" y="269" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">121.54</text>
     <rect x="450" y="309" width="292" height="29" rx="5" fill="#233449"/>
-    <rect x="450" y="309" width="212.28" height="29" rx="5" fill="#b9a3ff"/>
-    <text x="867" y="334" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">145.40</text>
+    <rect x="450" y="309" width="269.42" height="29" rx="5" fill="#b9a3ff"/>
+    <text x="867" y="334" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">191.85</text>
     <rect x="450" y="374" width="292" height="29" rx="5" fill="#233449"/>
-    <rect x="450" y="374" width="280.10" height="29" rx="5" fill="#70f5d6"/>
-    <text x="867" y="399" font-size="28" font-weight="bold" text-anchor="end" fill="#70f5d6">191.85</text>
+    <rect x="450" y="374" width="292.00" height="29" rx="5" fill="#70f5d6"/>
+    <text x="867" y="399" font-size="28" font-weight="bold" fill="#70f5d6" text-anchor="end">207.93</text>
     <text x="917" y="209" font-size="27" font-weight="bold" fill="#f3f6ff">Prefill, tok/s</text>
     <rect x="917" y="244" width="308" height="29" rx="5" fill="#233449"/>
-    <rect x="917" y="244" width="179.57" height="29" rx="5" fill="#b2c5dc"/>
-    <text x="1386" y="269" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">1,166.02</text>
+    <rect x="917" y="244" width="187.02" height="29" rx="5" fill="#b2c5dc"/>
+    <text x="1386" y="269" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">1,318.37</text>
     <rect x="917" y="309" width="308" height="29" rx="5" fill="#233449"/>
-    <rect x="917" y="309" width="265.27" height="29" rx="5" fill="#b9a3ff"/>
-    <text x="1386" y="334" font-size="28" font-weight="bold" text-anchor="end" fill="#f3f6ff">1,722.55</text>
+    <rect x="917" y="309" width="282.58" height="29" rx="5" fill="#b9a3ff"/>
+    <text x="1386" y="334" font-size="28" font-weight="bold" fill="#f3f6ff" text-anchor="end">1,991.97</text>
     <rect x="917" y="374" width="308" height="29" rx="5" fill="#233449"/>
-    <rect x="917" y="374" width="306.76" height="29" rx="5" fill="#70f5d6"/>
-    <text x="1386" y="399" font-size="28" font-weight="bold" text-anchor="end" fill="#70f5d6">1,991.97</text>
-    <text x="54" y="269" font-size="26" fill="#f3f6ff">Official Strata 0.2.38</text>
-    <text x="54" y="334" font-size="26" fill="#f3f6ff">niksan/Strata · no flags</text>
-    <text x="54" y="399" font-size="26" font-weight="bold" fill="#70f5d6">niksan/Strata · 3 flags</text>
+    <rect x="917" y="374" width="308.00" height="29" rx="5" fill="#70f5d6"/>
+    <text x="1386" y="399" font-size="28" font-weight="bold" fill="#70f5d6" text-anchor="end">2,171.16</text>
+    <text x="54" y="269" font-size="26" fill="#f3f6ff">Official Strata 0.2.42</text>
+    <text x="54" y="334" font-size="26" fill="#f3f6ff">niksan · 24d922c2</text>
+    <text x="54" y="399" font-size="26" font-weight="bold" fill="#70f5d6">niksan · optimized</text>
     <text x="54" y="486" font-size="25" fill="#b2c5dc">DFlash-2 Q4_K  ·  high  ·  temperature 1.0  ·  620–1,143 input tokens  ·  no prompt reuse</text>
   </g>
 </svg>
